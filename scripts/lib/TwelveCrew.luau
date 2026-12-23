@@ -81,6 +81,24 @@ local function near(x, y, z, r, kind) -- 2 vehicles, 1 people
 end
 
 ---------------------------------------------------------------- state
+local told, here = false, false -- said that they're coming, said that they're here
+local function say(s) if M.say then pcall(M.say, s) end end
+local function unmark(r)
+    if not r.dot then return end
+    local b = buffer.create(4)
+    buffer.writei32(b, 0, r.dot)
+    call("MAP::REMOVE_BLIP", "buf->", b)
+    r.dot = nil
+end
+local function mark(r, on)
+    if not on then return unmark(r) end
+    if not r.px then return end
+    if r.dot then call("MAP::SET_BLIP_COORDS", "i32,v3->b", r.dot, r.px, r.py, r.pz) return end
+    if r.dotTried then return end
+    r.dotTried = true
+    local id = call("MAP::BLIP_ADD_FOR_COORDS", "u32,v3->i32", vise.joaat("blip_style_friendly"), r.px, r.py, r.pz)
+    if type(id) == "number" and id ~= 0 then r.dot = id end
+end
 local riders, job, trail = {}, nil, {}
 local pause, misses, away, look, made = 0, 0, 0, 0, 0
 local me, myBike, mx, my, mz, myDir, mySpeed = nil, nil, 0, 0, 0, 0, 0
@@ -95,6 +113,7 @@ local function remove(h, vehicle)
 end
 -- Out of sight they go. In sight they ride off as ordinary traffic.
 local function dismiss(r, now)
+    unmark(r)
     local seen = not now and valid(r.bike) and call("ENTITY::IS_ENTITY_ON_SCREEN", "h->b", r.bike) ~= false
     if now or not seen then
         remove(r.ped, false); remove(r.bike, true)
@@ -117,6 +136,7 @@ function M.clear(now)
     dropJob()
     for _, r in ipairs(riders) do dismiss(r, now) end
     table.clear(riders)
+    told, here = false, false
 end
 function M.count() return #riders end
 function M.busy() return #riders > 0 or job ~= nil end
@@ -191,9 +211,9 @@ local function workJob(dt)
             return
         end
         if isBike then
-            local c = behind(30 + j.tries * 12)
+            local c = behind(16 + j.tries * 8)
             if not c then if j.t > 30 then dropJob() end return end
-            if sqrt((c.x - mx) ^ 2 + (c.y - my) ^ 2) < 16 then return end -- you turned round: wait for room
+            if sqrt((c.x - mx) ^ 2 + (c.y - my) ^ 2) < 10 then return end -- you turned round: wait for room
             j.x, j.y, j.z, j.h = c.x, c.y, c.z + 0.3, c.h
             j.before = {}
             local free = true
@@ -241,17 +261,19 @@ local function workJob(dt)
         call("ENTITY::SET_ENTITY_ALPHA", "h,i32,b->", j.ped, 255, false)
         call("VEHICLE::SET_VEHICLE_ENGINE_ON", "h,b,b,b->", j.bike, true, true, false)
         if mySpeed > 3 then call("VEHICLE::SET_VEHICLE_FORWARD_SPEED", "h,f32,b->", j.bike, math.min(mySpeed, 22), false) end
+        call("ENTITY::SET_ENTITY_MAX_HEALTH", "h,i32->", j.ped, 2000) -- they get up from a fall
+        call("ENTITY::SET_ENTITY_HEALTH", "h,i32,h,b,b->", j.ped, 2000, NONE, false, false)
         call("PED::SET_DRIVER_ABILITY", "h,f32->", j.ped, 1)
         call("PED::SET_DRIVER_AGGRESSIVENESS", "h,f32->", j.ped, 0.2)
         for _, o in ipairs(riders) do -- close riding must not turn into a pile-up
             if valid(o.bike) then call("ENTITY::SET_ENTITY_NO_COLLISION_ENTITY", "h,h,b->", j.bike, o.bike, false) end
         end
         nextId += 1
-        table.insert(riders, { id = nextId, born = clock, ped = j.ped, bike = j.bike, sent = -1, sentAt = 99, mode = nextId % 2 == 0 and "follow" or "track", shift = 0, fell = 0, lag = 0, still = 0, offBike = 0, cool = rnd(2, 5),
+        table.insert(riders, { id = nextId, born = clock, ped = j.ped, bike = j.bike, sent = -1, sentAt = 99, shift = 0, fell = 0, still = 0, offBike = 0, cool = rnd(2, 5),
             solo = rnd(5, 14), moved = 0, bound = nil, dir = j.h, turn = 0 })
-        misses, job, pause = 0, nil, 2.5
+        misses, job, pause = 0, nil, 0.4
         log(string.format("rider %d is in", #riders))
-        note("#%d joined, %.1f s to make, %s", nextId, j.all or 0, riders[#riders].mode)
+        note("#%d joined, %.1f s to make, %.0f m back", nextId, j.all or 0, sqrt((j.x - mx) ^ 2 + (j.y - my) ^ 2))
     end
 end
 
@@ -260,11 +282,7 @@ local STYLE = 0xC023C -- goes round cars, people and things, doesn't wait at lig
 local function send(r, speed)
     r.sent, r.sentAt = speed, 0
     call("PED::SET_PED_KEEP_TASK", "h,b->", r.ped, true)
-    if r.mode == "follow" then -- mission 7: follow
-        call("TASK::TASK_VEHICLE_MISSION_PED_TARGET", "h,h,h,i32,f32,u32,f32,f32,b->", r.ped, r.bike, me, 7, speed, STYLE, r.gap, 12.0, true)
-    else -- straight along your track
-        call("TASK::TASK_VEHICLE_DRIVE_TO_COORD", "h,h,v3,f32,i32,u64,i32,f32,f32->", r.ped, r.bike, r.tx or mx, r.ty or my, r.tz or mz, speed, 1, 0, STYLE, 3.0, 60.0)
-    end
+    call("TASK::TASK_VEHICLE_DRIVE_TO_COORD", "h,h,v3,f32,i32,u64,i32,f32,f32->", r.ped, r.bike, r.tx or mx, r.ty or my, r.tz or mz, speed, 1, 0, STYLE, 3.0, 60.0)
 end
 local function startWheelie(r, long, with)
     r.w = { t = 0, long = long, with = with, aim = nil, base = nil, tall = rnd(48, 76), pitch = nil, rate = 0, trim = 0, tilt = nil, roll = 0, turn = 0, fall = 0, air = 0, wave = rnd(0, 6) }
@@ -328,14 +346,17 @@ local function fallen(r, dt, gap)
     end
     r.offBike += dt
     r.sent = -1
-    if call("VEHICLE::IS_VEHICLE_DRIVEABLE", "h,b,b->b", r.bike, false, false) == false then return false, "bike wrecked" end
+    if call("VEHICLE::IS_VEHICLE_DRIVEABLE", "h,b,b->b", r.bike, false, false) == false and not r.fixed then
+        r.fixed = true
+        call("VEHICLE::SET_VEHICLE_FIXED", "h->", r.bike)
+    end
     if r.offBike > 30 then return false, "never got back on" end
-    if r.offBike > 4 and gap > 22 and (r.offBike > 14 or gap > 60) and call("ENTITY::IS_ENTITY_ON_SCREEN", "h->b", r.bike) == false
+    if r.offBike > 2.5 and gap > 12 and call("ENTITY::IS_ENTITY_ON_SCREEN", "h->b", r.bike) == false
         and call("ENTITY::IS_ENTITY_ON_SCREEN", "h->b", r.ped) == false then
         call("TASK::CLEAR_PED_TASKS_IMMEDIATELY", "h,b,b->", r.ped, false, false)
         call("VEHICLE::SET_VEHICLE_ON_GROUND_PROPERLY", "h,b,i32,b->b", r.bike, false, 0, false)
         call("PED::SET_PED_INTO_VEHICLE", "h,h,i32->", r.ped, r.bike, -1)
-        r.moved = 0
+        r.moved, r.still = 0, 99 -- and brought up behind you
         note("#%d put back on out of sight", r.id)
         return true
     end
@@ -347,6 +368,8 @@ local function fallen(r, dt, gap)
     end
     return true
 end
+-- Where each one rides: metres behind you, metres to the side (right is positive).
+local SLOTS = { { 1.5, -2.6 }, { 3.5, 2.6 }, { 6.5, -1.5 }, { 8.5, 1.7 }, { 11.5, -2.6 }, { 13.5, 2.4 } }
 -- Five times a second for each rider. Returns false when the rider is gone.
 local function mind(r, i, dt, dial, rise, swerve)
     if not valid(r.bike) or not valid(r.ped) then return false, "the game removed them" end
@@ -360,18 +383,23 @@ local function mind(r, i, dt, dial, rise, swerve)
     end
     if r.offBike > 0 then
         note("#%d back on after %.0f s", r.id, r.offBike)
-        r.offBike, r.cool = 0, 6
+        r.offBike, r.cool, r.fixed = 0, 5, nil
         call("PED::SET_BLOCKING_OF_NON_TEMPORARY_EVENTS", "h,b->", r.ped, true)
     end
     local v, dir = speedOf(r.bike), headingOf(r.bike)
     local turned = (dir - r.dir + math.pi) % (2 * math.pi) - math.pi
     r.turn, r.dir, r.speed = abs(turned) / dt, dir, v
     local gap = sqrt((x - mx) ^ 2 + (y - my) ^ 2 + (z - mz) ^ 2)
-    r.gap, r.gapNow = 8 + 5 * (i - 1), gap
+    local slot = SLOTS[i] or SLOTS[#SLOTS]
+    r.gap, r.gapNow = slot[1], gap
+    local back = gap -- how far behind you, along the way you're going
+    if gap < 30 then back = (mx - x) * -math.sin(myDir) + (my - y) * math.cos(myDir) end
     r.sentAt += dt; r.cool -= dt; r.moved -= dt
     if r.bound ~= myBike and myBike then -- riding close must not knock you off
         r.bound = myBike
         call("ENTITY::SET_ENTITY_NO_COLLISION_ENTITY", "h,h,b->", r.bike, myBike, false)
+        call("ENTITY::SET_ENTITY_NO_COLLISION_ENTITY", "h,h,b->", r.ped, myBike, false)
+        if me then call("ENTITY::SET_ENTITY_NO_COLLISION_ENTITY", "h,h,b->", r.bike, me, false) end
     end
 
     -- Where to point: a little further along your own track, each rider on their own side of it.
@@ -387,10 +415,10 @@ local function mind(r, i, dt, dial, rise, swerve)
     local tx, ty, tz, th
     if c then tx, ty, tz, th = c.x, c.y, c.z, c.h
     else
-        local over = clamp(reach - math.max(0, gap - 2), 4, 40)
+        local over = math.min(clamp(reach - math.max(0, back), 4, 40), mySpeed * 1.5)
         tx, ty, tz, th = mx - math.sin(myDir) * over, my + math.cos(myDir) * over, mz, myDir
     end
-    local side = (i % 2 == 0 and 1 or -1) * (1.3 + 0.5 * math.floor(i / 2))
+    local side = slot[2]
     local over, slow = pass(x, y, z, dir, v, 0)
     if over ~= 0 then r.shift, r.shiftFor = over, 0.8 -- keep to it until they're past
     else
@@ -410,19 +438,20 @@ local function mind(r, i, dt, dial, rise, swerve)
 
     -- Too far or stuck: back onto your track, out of sight.
     if mySpeed > 4 and v < 1.5 then r.still += dt else r.still = 0 end
-    if (gap > 95 or r.still > 6) and r.moved <= 0 then
-        local spot = behind(36 + 6 * i)
-        if spot and call("ENTITY::IS_ENTITY_ON_SCREEN", "h->b", r.bike) == false and sqrt((spot.x - mx) ^ 2 + (spot.y - my) ^ 2) > 22 then
-            r.w, r.still, r.moved, r.sent = nil, 0, 8, -1
+    if (gap > 45 or r.still > 3.5) and r.moved <= 0 then
+        local spot = behind(12 + 3 * i)
+        if spot and call("ENTITY::IS_ENTITY_ON_SCREEN", "h->b", r.bike) == false and sqrt((spot.x - mx) ^ 2 + (spot.y - my) ^ 2) > 9 then
+            r.w, r.still, r.moved, r.sent = nil, 0, 4, -1
             note("#%d caught up out of sight, was %.0f m back", r.id, gap)
             call("ENTITY::SET_ENTITY_COORDS_NO_OFFSET", "h,v3,b,b,b,f32->", r.bike, spot.x, spot.y, spot.z + 0.5, false, false, false, 0)
             call("ENTITY::SET_ENTITY_HEADING", "h,f32->", r.bike, spot.h)
-            call("VEHICLE::SET_VEHICLE_FORWARD_SPEED", "h,f32,b->", r.bike, clamp(mySpeed, 4, 25), false)
+            call("VEHICLE::SET_VEHICLE_FORWARD_SPEED", "h,f32,b->", r.bike, clamp(mySpeed + 2, 4, 30), false)
             return true
         elseif gap > 320 then return false, "left behind" end
     end
 
-    if mySpeed < 1.2 and gap < r.gap + 9 or not myBike and gap < 22 then -- you stopped: they pull up
+    r.push = false
+    if mySpeed < 1.2 and back < r.gap + 2.5 and gap < 25 or not myBike and gap < 16 then -- you stopped: they pull up
         r.w = nil
         if r.sent ~= 0 or r.sentAt > 1.5 then
             r.sent, r.sentAt = 0, 0
@@ -431,25 +460,21 @@ local function mind(r, i, dt, dial, rise, swerve)
         return true
     end
     -- Quick enough to close up, never a mad dash through traffic.
-    local speed = clamp(mySpeed + clamp((gap - r.gap) * 0.45, -6, 9), 5, 45)
+    local speed = clamp(mySpeed + clamp((back - r.gap) * 0.6, -5, 12), 2.5, 45)
     if slow then
         speed = math.min(speed, slow)
         if r.w then r.w.down = true end
-        if v > slow + 3 and not r.w then call("VEHICLE::SET_VEHICLE_FORWARD_SPEED", "h,f32,b->", r.bike, v - 9 * dt, false) end
     end
-    -- If following doesn't bring them closer, drive them along your track instead.
-    if r.mode == "follow" and gap > r.gap + 25 and mySpeed > 4 and v < mySpeed - 1 then
-        r.lag += dt
-        if r.lag > 7 then r.mode, r.sent = "track", -1; note("#%d follow lagged, now drives your track", r.id) end
-    else r.lag = math.max(0, r.lag - dt) end
-    if r.sent < 0 or abs(speed - r.sent) > 3 and r.sentAt > 1 or r.sentAt > (r.mode == "follow" and 6 or 0.9) then send(r, speed) end
-    if gap < r.gap - 3 and v > mySpeed + 1 and not r.w then
-        call("VEHICLE::SET_VEHICLE_FORWARD_SPEED", "h,f32,b->", r.bike, math.max(mySpeed, v * 0.9), false)
-    end
-
+    -- The game's driver steers. Left to itself it hardly gets past 10 mph here and coasts with the front up, so
+    -- the speed is held for it: up to the pace when it points the right way, eased off through a turn.
+    local dx, dy = r.tx - x, r.ty - y
+    local off = abs((math.atan2(-dx, dy) - dir + math.pi) % (2 * math.pi) - math.pi)
+    r.want = math.max(2.5, speed * clamp(1.35 - off * 0.8, 0.3, 1))
+    r.push = off < 1.6 and call("ENTITY::IS_ENTITY_IN_AIR", "h->b", r.bike) ~= true
+    if r.sent < 0 or abs(speed - r.sent) > 3 and r.sentAt > 1 or r.sentAt > 1 then send(r, speed) end
     -- Wheelies: with you, or when they feel like it.
     local style = M.STYLES[dial.crewStyle]
-    local able = v > 4 and v < 27 and r.turn < 0.45 and gap < 90 and not slow and r.shift == 0
+    local able = v > 4 and v < 27 and r.turn < 0.6 and gap < 40 and not slow and r.shift == 0
     if r.w then
         if r.w.with and rise < 12 and not r.w.over then r.w.over = r.w.t + rnd(0.2, 1.8) end
         if swerve and not r.swerved and not r.w.flick and math.random() < 0.5 then r.w.flick, r.w.flickAt = math.random() < 0.5 and 1 or -1, r.w.t + rnd(0.1, 0.5) end
@@ -469,6 +494,21 @@ local function mind(r, i, dt, dial, rise, swerve)
     if rise <= 18 then r.join = nil end
     r.swerved = swerve
     return true
+end
+
+-- Along the way the wheels point, up to the speed they're after. Up and down is left alone. If they've hit
+-- something, it starts again from there and doesn't shove.
+local function drive(r, hx, hy, step)
+    local vx, vy, vz = call("ENTITY::GET_ENTITY_VELOCITY", "h,i32->v3", r.bike, 0)
+    if not (num(vx) and num(vy) and num(vz)) then return end
+    local along, across = vx * hx + vy * hy, vx * -hy + vy * hx
+    local pace = r.pace or along
+    if pace > along + 4 or pace < along - 4 then pace = along end
+    pace += clamp(r.want - pace, -7 * step, 5.5 * step)
+    r.pace = pace
+    if pace < 0 then return end
+    across *= math.exp(-step / 0.4)
+    call("ENTITY::SET_ENTITY_VELOCITY", "h,v3->", r.bike, hx * pace - hy * across, hy * pace + hx * across, vz)
 end
 
 -- Every frame, only for a rider whose front is up. The same control as yours, with the rider's own aim.
@@ -558,6 +598,7 @@ local function hold(r, step)
     local f = rad(clamp(front, -200, 190))
     yaw, roll = rad(clamp(yaw, -140, 140)), clamp(roll, -1.5, 1.5)
     call("ENTITY::SET_ENTITY_ANGULAR_VELOCITY", "h,v3->", v, w.hy * f + w.hx * roll, -w.hx * f + w.hy * roll, yaw)
+    if r.want then drive(r, w.hx, w.hy, step) end
 end
 
 ---------------------------------------------------------------- every frame
@@ -573,6 +614,11 @@ function M.tick(dt, dial, seat, rise, swerve)
     for _, r in ipairs(riders) do
         if r.w then
             if step > 0.12 then r.w = nil else hold(r, step) end
+        elseif r.push and step < 0.12 then
+            local x, y = call("ENTITY::GET_ENTITY_FORWARD_VECTOR", "h->v3", r.bike)
+            local flat = num(x) and num(y) and sqrt(x * x + y * y) or 0
+            if flat > 0.7 then drive(r, x / flat, y / flat, step) end
+        else r.pace = nil
         end
     end
     clock += step
@@ -620,8 +666,13 @@ function M.tick(dt, dial, seat, rise, swerve)
             note("#%d gone: %s, %.0f m from you, rode %.0f s, fell %d times", r.id, why or "?", r.gapNow or -1, clock - r.born, r.fell)
             table.remove(riders, i)
             dismiss(r, false)
-            pause = math.max(pause, 6)
+            pause = math.max(pause, 2)
         end
+    end
+    for _, r in ipairs(riders) do mark(r, dial.crewMap ~= false) end
+    if not here and #riders > 0 and #riders >= dial.riders then
+        here = true
+        say(#riders == 1 and "Your rider is with you." or string.format("Your crew is here: %d riders with you.", #riders))
     end
     if DETAILS and #riders > 0 then
         noteAt -= slice
@@ -629,7 +680,7 @@ function M.tick(dt, dial, seat, rise, swerve)
             noteAt = 3
             local out = {}
             for _, r in ipairs(riders) do
-                table.insert(out, string.format("#%d%s %.0fm %.0fmph%s%s", r.id, r.mode == "follow" and "f" or "t", r.gapNow or -1, (r.speed or 0) * 2.237,
+                table.insert(out, string.format("#%d %.0fm %.0f/%.0fmph%s%s", r.id, r.gapNow or -1, (r.speed or 0) * 2.237, (r.want or 0) * 2.237,
                     r.offBike > 0 and " OFF" or r.w and string.format(" up%.0f", r.w.pitch or 0) or "", r.dodging and " dodge" or ""))
             end
             note("you %.0fmph%s, %d cars | %s", mySpeed * 2.237, rise > 18 and " up" or "", #cars, table.concat(out, " | "))
@@ -637,7 +688,8 @@ function M.tick(dt, dial, seat, rise, swerve)
     end
     pause -= slice
     if job then workJob(slice)
-    elseif seat and #riders < dial.riders and pause <= 0 and behind(30) then
+    elseif seat and #riders < dial.riders and pause <= 0 and behind(16) then
+        if #riders == 0 and not told then told = true; say("Your crew is on the way. They'll pull up right behind you.") end
         if not plain and frames > 60 then plain = frame / frames end
         frame, frames = 0, 0
         startJob(dial)

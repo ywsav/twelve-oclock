@@ -102,7 +102,7 @@ Off by default. Turn on **Ride With a Crew** in the Crew tab, then ride off. The
 | **Riders** | 1 to 6 (standard is 3). More riders cost more frames |
 | **Their Wheelies** | Chill, Normal or Nonstop |
 
-They stop when you stop, sit out story missions, and leave if you walk away from your bike for over a minute.
+They ride in a tight group around you and stop when you stop. You get a message when they're on the way and when they're all there, and a dot on the map for each one (**Show Them on the Map** turns that off). They go round traffic, get back on after a fall, sit out story missions, and leave if you walk away from your bike for over a minute.
 
 **Restore Defaults** (Y / Triangle, or <kbd>F</kbd>) puts everything back to Standard. To change the menu's own buttons, edit `MENU_KEY` and `MENU_PAD` near the top of `scripts/TwelveOClock.luau`.
 

@@ -47,7 +47,7 @@ local function smooth(x) local u = clamp(x, 0, 1); return u * u * (3 - 2 * u) en
 local BASE = { lift = LIFT_SPEED, hang = HANG, weight = WEIGHT, turn = TURN, swerve = SWERVE, low = LOW_ANGLE }
 local STANDARD = { on = true, height = clamp(TOP_ANGLE, 50, 82), lift = 100, turn = 100, swerve = 100, lean = LEAN,
     natural = NATURAL, weight = 100, hang = 100, calm = CALM_POWER, fade = FADE_MPH, button = SWERVE_BUTTON, street = true, quads = true, bmx = true,
-    crew = false, gang = 1, ride = 1, riders = 3, crewStyle = 2 }
+    crew = false, crewMap = true, gang = 1, ride = 1, riders = 3, crewStyle = 2 }
 local RANGE = { height = { 50, 82 }, lift = { 50, 150 }, turn = { 0, 150 }, swerve = { 0, 150 }, lean = { 0, 20 },
     weight = { 50, 200 }, hang = { 50, 200 }, fade = { 25, 60 }, button = { 1, 2 },
     gang = { 1, Crew and #Crew.GANGS or 1 }, ride = { 1, Crew and #Crew.BIKES or 1 }, riders = { 1, 6 }, crewStyle = { 1, 3 } }
@@ -194,7 +194,7 @@ local function ride()
         local _, hx, hy = sideOf(v)
         if not hx then return end
         up = { kind = kind, last = now, hx = hx, hy = hy, pitch = pitch, raw = 0, rate = 0, aim = pitch, base = pitch,
-            trim = 0, turn = 0, time = 0, top = pitch, slow = mph, fast = mph, speed = speed, airTime = 0, tilt = nil, roll = 0, fall = 0, free = false, bend = 0, ask = 0, swerve = false, brakeTime = 0,  set = 0, noteAt = 0, notes = {} }
+            trim = 0, turn = 0, time = 0, top = pitch, slow = mph, fast = mph, speed = speed, airTime = 0, tilt = nil, roll = 0, fall = 0, free = false, bend = 0, swerve = false, brakeTime = 0,  set = 0, noteAt = 0, notes = {} }
         return
     end
 
@@ -311,14 +311,11 @@ local function ride()
             s *= 0.65 + 0.35 * abs(s)
             local fast = smooth((mph - 18) / 25)
             local ask, lean = -s * TURN * (1 - 0.25 * fast), LEAN * (1 - 0.3 * fast)
-            if w.swerve then ask, lean = -s * SWERVE * (1 - 0.37 * fast), LEAN + 8 * (1 - fast) end
-            -- It builds into a turn. The stick crossing over starts afresh: nothing is left from the other side.
-            if s * w.ask > 0 or s == 0 then w.ask, w.bend = 0, s == 0 and w.bend or 0 end
-            w.ask += (ask - w.ask) * (1 - math.exp(-step / (w.swerve and 0.17 or 0.42)))
-            ask = w.ask
+            if w.swerve then ask, lean = -s * SWERVE * (1 - 0.37 * fast), LEAN + 11 * (1 - fast) end
+            if s * w.bend > 0 then w.bend = 0 end -- the stick crossed over: nothing is left from the other side
             if s ~= 0 then w.bend = clamp(w.bend + (ask - w.turn) * (w.swerve and 6 or 4) * step * mix, -60, 60)
             else w.bend *= math.exp(-step / 0.12) end
-            yaw += ((s ~= 0 and ask * 1.15 + w.bend or w.turn * 0.5) - yaw) * mix
+            yaw += ((s ~= 0 and ask * 1.3 + w.bend or w.turn * 0.5) - yaw) * mix
             local level = clamp(5 * (tilt + math.sin(math.rad(lean)) * s), -1.5, 1.5)
             roll += (level - roll) * mix
         end
@@ -440,6 +437,7 @@ if UI then
             toggle("Ride With a Crew", "crew", "Riders roll up behind you once you're moving, follow you, and wheelie along. They sit out story missions."),
             pick("Crew", "gang", Crew.GANGS, "Who rides with you, by the game's own gangs.\n\n**Street Riders** are everyday dirt bikers. **Mixed** is one from each."),
             pick("Bikes", "ride", Crew.BIKES, "What they ride. **Same as Mine** matches the bike you're on when they join."),
+            toggle("Show Them on the Map", "crewMap", "A dot on the map for each rider."),
             slider("Riders", "riders", 1, "%d", "How many. More riders cost more frames, so start low if the game is already struggling."),
             pick("Their Wheelies", "crewStyle", Crew.STYLES, "How often they wheelie on their own, and how many join in when you do."),
         } })
@@ -495,6 +493,7 @@ vise.on_tick(function(dt)
         if up and bike ~= before then finish("off the bike") end
     end
     if Crew and (dial.crew or Crew.busy()) then
+        Crew.say = UI and UI.notify
         local ok, err = pcall(Crew.tick, num(dt) and dt or 0.016, dial, seat, up and up.pitch - up.base or 0, up ~= nil and up.swerve)
         if not ok then
             vise.log("Twelve O'Clock | crew off after an error: " .. tostring(err))

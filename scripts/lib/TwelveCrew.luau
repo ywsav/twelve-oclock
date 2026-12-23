@@ -281,7 +281,7 @@ local function leadJob(ped, pc, home)
     if not bikeModel then return end
     job = { step = "load", t = 0, bikeModel = bikeModel, want = "bike", tries = 0, lead = true, real = ped, pc = pc, home = home }
 end
-local function startLead(dt)
+local function startLead(dt, anywhere)
     if fetch then -- on their way: loading in
         fetch.t += dt
         local ped = call("PERSCHAR::_GET_PERSCHAR_PED_INDEX", "h->h", fetch.pc)
@@ -309,6 +309,13 @@ local function startLead(dt)
     local home = known and not with and far > 80 and { pc = pc, x = x, y = y, z = z } or nil
     note("partner: %s is free, %.0f m away, %s, %s", name, far, ped and "loaded" or "not loaded", with and "with you" or "on their own")
     if DETAILS then note("partner: ownership free %s", tostring(call("PERSCHAR::_CAN_PERSCHAR_OWNERSHIP_BE_CLAIMED", "h,i32->b", pc, 0))) end
+    -- From across the map is a gamble: whatever the game had them doing there may still expect them.
+    if not with and not anywhere and (not ped or far < 0 or far > 80) then
+        note("partner: %s is too far away", name)
+        say(name .. " is too far away. The crew's still coming.")
+        leadOff = true
+        return
+    end
     if ped then leadJob(ped, pc, home) return end
     local c = behind(16)
     if not c then return end
@@ -1027,7 +1034,10 @@ function M.tick(dt, dial, seat, rise, swerve)
     for _, r in ipairs(riders) do mark(r, dial.crewMap ~= false) end
     if not here and #riders > 0 and #riders >= most and (lead or leadOff or not dial.partner) then
         here = true
-        say(#riders == 1 and "Your rider is with you." or string.format("Your crew is here: %d riders with you.", #riders))
+        local others = #riders - (lead and 1 or 0)
+        local who = lead and (call("PLAYER::_GET_PLAYER_CHARACTER_HASH", "i32->u32", 0) == LUCIA and "Jason" or "Lucia")
+        local many = others == 1 and "1 rider" or others .. " riders"
+        say(who and (others == 0 and who .. " is with you." or "Your crew is here: " .. who .. " and " .. many .. ".") or "Your crew is here: " .. many .. ".")
     end
     if DETAILS and #riders > 0 then
         noteAt -= slice
@@ -1044,7 +1054,7 @@ function M.tick(dt, dial, seat, rise, swerve)
     end
     pause -= slice
     if job then workJob(slice)
-    elseif seat and dial.partner and not lead and not leadOff and pause <= 0 and behind(16) then startLead(slice)
+    elseif seat and dial.partner and not lead and not leadOff and pause <= 0 and behind(16) then startLead(slice, dial.partnerFar == true)
     elseif seat and #riders < most and pause <= 0 and behind(16) then
         if not plain and frames > 60 then plain = frame / frames end
         frame, frames = 0, 0

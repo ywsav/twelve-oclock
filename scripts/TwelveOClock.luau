@@ -50,7 +50,7 @@ local function smooth(x) local u = clamp(x, 0, 1); return u * u * (3 - 2 * u) en
 local BASE = { lift = LIFT_SPEED, hang = HANG, weight = WEIGHT, turn = TURN, swerve = SWERVE, low = LOW_ANGLE }
 local STANDARD = { on = true, height = clamp(TOP_ANGLE, 50, 82), lift = 100, turn = 100, swerve = 100, lean = LEAN,
     natural = NATURAL, weight = 100, hang = 100, calm = CALM_POWER, fade = FADE_MPH, button = SWERVE_BUTTON, street = true, quads = true, bmx = true,
-    crew = false, partner = true, crewMap = true, gang = 1, ride = 1, riders = 3, crewStyle = 2 }
+    crew = false, partner = true, partnerFar = false, crewMap = true, gang = 1, ride = 1, riders = 3, crewStyle = 2 }
 local RANGE = { height = { 50, 82 }, lift = { 50, 150 }, turn = { 0, 150 }, swerve = { 0, 150 }, lean = { 0, 20 },
     weight = { 50, 200 }, hang = { 50, 200 }, fade = { 25, 60 }, button = { 1, 2 },
     gang = { 1, Crew and #Crew.GANGS or 1 }, ride = { 1, Crew and #Crew.BIKES or 1 }, riders = { 0, 6 }, crewStyle = { 1, 3 } }
@@ -463,7 +463,8 @@ if UI then
             crewRow,
             pick("Crew", "gang", Crew.GANGS, "Who rides with you, by the game's own gangs.\n\n**Street Riders** are everyday dirt bikers. **Mixed** is one from each."),
             pick("Bikes", "ride", Crew.BIKES, "What they ride. **Same as Mine** matches the bike you're on when they join."),
-            toggle("Bring Your Partner", "partner", "Jason or Lucia rides next to you, on the same bike as yours, wherever they are on the map. They go back to what they were doing afterwards.\n\nOnly when the story has them free. During missions, or when they're away or busy in the story, they stay put and only the crew comes. They don't count towards **Riders**."),
+            toggle("Bring Your Partner", "partner", "If Jason or Lucia is with you or close by, they ride next to you on the same bike as yours. They don't count towards **Riders**.\n\nOnly when the story has them free. During missions, or when they're away or busy in the story, they stay put and only the crew comes."),
+            toggle("Partner From Anywhere", "partnerFar", "Experimental, and **it may crash the game**, so save first. Brings Jason or Lucia over from wherever they are on the map, and sends them back afterwards."),
             toggle("Show Them on the Map", "crewMap", "A dot on the map for each rider."),
             slider("Riders", "riders", 1, "%d", "How many, not counting your partner. More riders cost more frames, so start low if the game is already struggling. At 0 it's just the two of you."),
             pick("Their Wheelies", "crewStyle", Crew.STYLES, "How often they wheelie on their own, and how many join in when you do."),

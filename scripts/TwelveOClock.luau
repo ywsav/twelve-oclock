@@ -2,6 +2,7 @@
 -- Pull the stick back and give it gas from walking pace. Stick = how high. Gas = feather it up or down.
 -- Letting off the gas sinks the front slowly. Let go of the stick and the gas and it drops on its own weight. Left trigger = rear brake, lowers it. Stick forward = drop it.
 -- Horn and steer = quick swerve. The menu can put that on the handbrake (RB / R1) instead.
+-- Crew: riders who follow and wheelie with you. Turn them on in the settings.
 -- Settings: F12, or LB / L1 + D-pad down on a bike. They're saved between sessions.
 -- Copyright (c) 2026 ywsav. All rights reserved. https://github.com/ywsav/twelve-oclock
 -- Don't run it with another wheelie mod, such as Better Wheels. Saving this file reloads it in game.
@@ -34,6 +35,8 @@ local LOG_RIDES = false     -- true = writes each wheelie to vise.log when it en
 
 ---------------------------------------------------------------- setup
 local native, input = vise.native, vise.input
+local crewFound, Crew = pcall(require, "TwelveCrew") -- lib/TwelveCrew.luau
+if not crewFound or type(Crew) ~= "table" then Crew = nil end
 local DIRT = {}
 for _, name in ipairs({ "sanchez", "manchez", "enduro" }) do DIRT[string.lower(vise.mm3_64(name))] = true end
 local clamp, sqrt, abs = math.clamp, math.sqrt, math.abs
@@ -43,9 +46,11 @@ local function smooth(x) local u = clamp(x, 0, 1); return u * u * (3 - 2 * u) en
 -- What the menu changes. Percentages are of the values above, so 100 is always the mod as it was tuned.
 local BASE = { lift = LIFT_SPEED, hang = HANG, weight = WEIGHT, turn = TURN, swerve = SWERVE, low = LOW_ANGLE }
 local STANDARD = { on = true, height = clamp(TOP_ANGLE, 50, 82), lift = 100, turn = 100, swerve = 100, lean = LEAN,
-    natural = NATURAL, weight = 100, hang = 100, calm = CALM_POWER, fade = FADE_MPH, button = SWERVE_BUTTON, street = true, quads = true, bmx = true }
+    natural = NATURAL, weight = 100, hang = 100, calm = CALM_POWER, fade = FADE_MPH, button = SWERVE_BUTTON, street = true, quads = true, bmx = true,
+    crew = false, gang = 1, ride = 1, riders = 3, crewStyle = 2 }
 local RANGE = { height = { 50, 82 }, lift = { 50, 150 }, turn = { 0, 150 }, swerve = { 0, 150 }, lean = { 0, 20 },
-    weight = { 50, 200 }, hang = { 50, 200 }, fade = { 25, 60 }, button = { 1, 2 } }
+    weight = { 50, 200 }, hang = { 50, 200 }, fade = { 25, 60 }, button = { 1, 2 },
+    gang = { 1, Crew and #Crew.GANGS or 1 }, ride = { 1, Crew and #Crew.BIKES or 1 }, riders = { 1, 6 }, crewStyle = { 1, 3 } }
 local STRENGTH = { -- the one-step setting. Everything it doesn't name stays as you have it
     { height = 60, lift = 75, turn = 75, swerve = 70 },
     { height = STANDARD.height, lift = 100, turn = 100, swerve = 100 },
@@ -58,7 +63,7 @@ do
         for k, v in pairs(STANDARD) do
             local mine = saved[k]
             if type(mine) == type(v) and (type(v) == "boolean" or num(mine)) then
-                dial[k] = RANGE[k] and clamp(mine, RANGE[k][1], RANGE[k][2]) or mine
+                dial[k] = RANGE[k] and math.floor(clamp(mine, RANGE[k][1], RANGE[k][2])) or mine
             end
         end
     end
@@ -415,6 +420,20 @@ if UI then
         end,
         on_close = function() pcall(vise.storage.set, "settings", table.clone(dial)) end,
     })
+    if Crew then
+        local function pick(label, id, list, desc)
+            local names = {}
+            for i, one in ipairs(list) do names[i] = one[1] end
+            return UI.choice(label, names, dial[id], function(_, i) change(id)(i) end, { id = id, desc = desc })
+        end
+        page:add_tab({ name = "Crew", rows = {
+            toggle("Ride With a Crew", "crew", "Riders roll up behind you once you're moving, follow you, and wheelie along. They sit out story missions."),
+            pick("Crew", "gang", Crew.GANGS, "Who rides with you, by the game's own gangs.\n\n**Street Riders** are everyday dirt bikers. **Mixed** is one from each."),
+            pick("Bikes", "ride", Crew.BIKES, "What they ride. **Same as Mine** matches the bike you're on when they join."),
+            slider("Riders", "riders", 1, "%d", "How many. More riders cost more frames, so start low if the game is already struggling."),
+            pick("Their Wheelies", "crewStyle", Crew.STYLES, "How often they wheelie on their own, and how many join in when you do."),
+        } })
+    end
     for _, tab in ipairs(page.tabs) do table.insert(tabs, tab.list) end
 
     local function openPage()
@@ -445,6 +464,14 @@ vise.on_tick(function(dt)
         end
         if up and bike ~= before then finish("off the bike") end
     end
+    if Crew and (dial.crew or Crew.busy()) then
+        local ok, err = pcall(Crew.tick, num(dt) and dt or 0.016, dial, seat, up and up.pitch - up.base or 0, up ~= nil and up.swerve)
+        if not ok then
+            vise.log("Twelve O'Clock | crew off after an error: " .. tostring(err))
+            pcall(Crew.clear, true)
+            Crew = nil
+        end
+    end
     if UI then
         -- The kit only runs on a bike, when its key goes down, and until its buttons are let go again.
         if page.is_open or input.is_down(MENU_KEY) then linger = 1 end
@@ -468,4 +495,5 @@ vise.on_tick(function(dt)
         vise.log("Twelve O'Clock | off after an error: " .. tostring(err))
     end
 end)
+if Crew and vise.on_unload then pcall(vise.on_unload, function() pcall(Crew.clear, true) end) end
 vise.log("Twelve O'Clock 1.1.0 | ready" .. (UI and "" or " | no settings menu, VISE's ui_kit wasn't found"))

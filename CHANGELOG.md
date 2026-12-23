@@ -7,6 +7,7 @@ First public download.
 - In-game settings page: F12, or LB / L1 + D-pad down on a bike
 - Strength switch: Light, Standard or Strong
 - Sliders for height, lift, drop, turning, swerve, lean and fade speed
+- Ride with a crew: up to six riders who follow you and wheelie along, by gang and by bike
 - Turn it off for street bikes, quads or bicycles
 - The swerve moved from the handbrake to the horn, so RB / R1 stays free. The menu can switch it back
 - Apart from the button, Standard rides exactly like 1.0.0

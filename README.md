@@ -22,8 +22,9 @@
 - **You can steer.** Carve turns with the front in the air.
 - **Quick swerve.** Hold the horn and flick the stick to cut sideways, then flick back.
 - **Real weight.** Let go of the stick and the gas and it drops on the game's own gravity.
+- **Ride with a crew.** Up to six riders follow you, do their own wheelies and join in on yours. Pick who they are and what they ride.
 - **Tune it yourself.** An in-game settings page, from one Strength switch down to single sliders.
-- **Light on the game.** One small script. On foot or in a car, it only checks what you're riding four times a second.
+- **Light on the game.** On foot or in a car, it only checks what you're riding four times a second.
 
 ## How to ride
 
@@ -66,7 +67,7 @@ The controller is how it was built and tested. The keyboard controls haven't bee
 > [!IMPORTANT]
 > **Don't run it with another wheelie mod**, such as Better Wheels. They would fight over the same bike. Move the other script out of `scripts` first.
 
-**To update,** copy the new file over the old one. **To remove it,** delete `scripts/TwelveOClock.luau`.
+**To update,** copy the new files over the old ones. **To remove it,** delete `scripts/TwelveOClock.luau` and `scripts/lib/TwelveCrew.luau`.
 
 ## Settings
 
@@ -88,7 +89,20 @@ Press <kbd>F12</kbd>, or **LB / L1 + D-pad down** while you're on a bike and nea
 | **Lean** | 10° | How far the bike leans into a turn |
 | **Soft Power** | On | Eases the acceleration while you're up |
 | **Help Fades From** | 45 mph | The speed where the game's own handling starts taking over |
-| **Bikes** | All on | Turn it off for street bikes, quads or bicycles |
+| **Use It On** | All on | Turn it off for street bikes, quads or bicycles |
+
+### The crew
+
+Off by default. Turn on **Ride With a Crew** in the Crew tab, then ride off. They roll up behind you one at a time.
+
+| Setting | Choices |
+| --- | --- |
+| **Crew** | Street Riders, San4San, PTT Youngin$, M7, Guardia Brothers, La Polilla Negra, Final Chapter, Kingfishers, Kolt & Associates, or Mixed |
+| **Bikes** | Dirt Bikes, Dirt Bikes & Quads, Quads, Sport Bikes, Choppers, Street Mix, or Same as Mine |
+| **Riders** | 1 to 6 (standard is 3). More riders cost more frames |
+| **Their Wheelies** | Chill, Normal or Nonstop |
+
+They stop when you stop, sit out story missions, and leave if you walk away from your bike for over a minute.
 
 **Restore Defaults** (Y / Triangle, or <kbd>F</kbd>) puts everything back to Standard. To change the menu's own buttons, edit `MENU_KEY` and `MENU_PAD` near the top of `scripts/TwelveOClock.luau`.
 

@@ -54,7 +54,7 @@ By default, help fades out between 45 and 65 mph. Above that it's the game's own
 | **BMX and bicycles** | Same as quads, with a softer hold | Not yet |
 | **Cars** | Nothing. It leaves them alone | |
 
-The controller is how it was built and tested. The keyboard controls haven't been tried in the game yet.
+**Best played with adaptive triggers.** It was tuned on a controller with adaptive triggers and every trigger effect turned on. Other controllers use the same settings, but the gas may take a little more getting used to. The keyboard controls haven't been tried in the game yet.
 
 ## Install
 

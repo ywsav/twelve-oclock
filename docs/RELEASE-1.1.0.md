@@ -15,6 +15,8 @@
 
 Other mods, such as Leonida and drug dealing mods, use the same buttons with LB / L1 first. That order sets off theirs, and this mod won't react.
 
+**Best played with adaptive triggers.** It was tuned with every trigger effect turned on.
+
 **To install,** merge the `scripts` folder from the zip with the one beside `vise.ini`. You need game build 1.0.2.1 and [VISE](https://github.com/letilav0/VISE) (tested on 0.9.8). Don't run it with another wheelie mod, such as Better Wheels.
 
 **Tested in the game** on the Sanchez and quads with a controller. Street bikes, BMXs and keyboard controls haven't been tried in the game yet, so please [say how they feel](https://github.com/ywsav/twelve-oclock/issues).

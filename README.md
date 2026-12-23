@@ -15,6 +15,8 @@
   <a href="CHANGELOG.md"><b>Changelog</b></a>
 </p>
 
+<p align="center">💬 Join my Discord: https://discord.gg/Pkmt8JjHfd</p>
+
 ## What it does
 
 - **Wheelies at low speed.** Start one from about 2 mph instead of building up speed first.

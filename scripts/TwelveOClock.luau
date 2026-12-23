@@ -333,14 +333,20 @@ local function ride()
         rotate(v, w.hy * f + w.hx * roll, -w.hx * f + w.hy * roll, math.rad(yaw))
     end
 
-    -- A swerve has to move the bike, not just point it: bring its direction of travel round with the front.
+    -- A swerve has to move the bike, not just point it. At speed the tyres barely let it turn, so the way it's
+    -- travelling is swung round too, as hard as a bike could take, and never far from where it points.
     local moved = false
     if w.swerve and not air and mph > 4 and hold > 0 then
         local side = w.hx * vy - w.hy * vx                  -- left of where it points
         local ahead = w.hx * vx + w.hy * vy
         if ahead > 0.5 * speed then
+            local slip = math.atan2(side, ahead)
             local most = math.rad(SWERVE) * step
-            local a = -clamp(math.atan2(side, ahead), -most, most) * high
+            local rate = clamp(math.rad(w.ask), -17 / speed, 17 / speed)
+            local a
+            if slip * rate <= 0 then a = rate * step - clamp(slip, -most, most) * 0.6 -- the bike's ahead of it: catch up
+            else a = rate * step * clamp((0.45 - abs(slip)) / 0.2, 0, 1) end
+            a *= high
             vx, vy = vx * math.cos(a) - vy * math.sin(a), vx * math.sin(a) + vy * math.cos(a)
             moved = true
         end

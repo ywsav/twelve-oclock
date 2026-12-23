@@ -61,13 +61,13 @@ local function modelOf(h) local m = call("ENTITY::GET_ENTITY_MODEL", "h->u64", h
 local function sitting(ped, v) return call("PED::IS_PED_SITTING_IN_VEHICLE", "h,h->b", ped, v) == true end
 local function held(h) local b = buffer.create(16); buffer.writestring(b, 0, h); return b end
 local function letGo(h) if valid(h) then call("ENTITY::SET_ENTITY_AS_NO_LONGER_NEEDED", "buf->", held(h)) end end
-local function near(x, y, z, r, kind) -- 2 vehicles, 1 people
+local function near(x, y, z, r, kind, most) -- 2 vehicles, 1 people
     local out = {}
     local set = call("ITEMSETS::CREATE_ITEMSET", "b->i32", true)
     if type(set) ~= "number" or set == 0 or set == -1 then return out end
     if call("ITEMSETS::IS_ITEMSET_VALID", "i32->b", set) == true then
         if (call("ENTITY::_GET_ENTITIES_NEAR_POINT", "v3,f32,i32,i32->i32", x, y, z, r, set, kind) or -1) > 0 then
-            for i = 0, math.min(call("ITEMSETS::GET_ITEMSET_SIZE", "i32->i32", set) or 0, 32) - 1 do
+            for i = 0, math.min(call("ITEMSETS::GET_ITEMSET_SIZE", "i32->i32", set) or 0, most or 32) - 1 do
                 local item = call("ITEMSETS::GET_INDEXED_ITEM_IN_ITEMSET", "i32,i32->i32", i, set)
                 if item and item ~= 0 and item ~= -1 then
                     local h = call(kind == 2 and "MISC::_GET_VEHICLE_FROM_INDEXED_ITEM" or "MISC::_GET_PED_FROM_INDEXED_ITEM", "i32->h", item)
@@ -100,6 +100,7 @@ local function mark(r, on)
     if type(id) == "number" and id ~= 0 then r.dot = id end
 end
 local riders, job, trail = {}, nil, {}
+M.riders = riders
 local pause, misses, away, look, made = 0, 0, 0, 0, 0
 local me, myBike, mx, my, mz, myDir, mySpeed = nil, nil, 0, 0, 0, 0, 0
 local myBend = 0 -- how hard you're turning, radians a metre
@@ -150,9 +151,14 @@ local hitBuf, endBuf, nrmBuf, entBuf = buffer.create(32), buffer.create(32), buf
 local function ray(x1, y1, z1, x2, y2, z2, flags, skip)
     local id = call("SHAPETEST::START_EXPENSIVE_SYNCHRONOUS_SHAPE_TEST_LOS_PROBE", "v3,v3,i32,h,i32->i32", x1, y1, z1, x2, y2, z2, flags, skip or myBike or me or NONE, 7)
     if type(id) ~= "number" or id <= 0 then return nil end
-    buffer.fill(hitBuf, 0, 0); buffer.fill(endBuf, 0, 0)
+    buffer.fill(hitBuf, 0, 0); buffer.fill(endBuf, 0, 0); buffer.fill(entBuf, 0, 0)
     local state = call("SHAPETEST::GET_SHAPE_TEST_RESULT", "i32,buf,buf,buf,buf,b->u32", id, hitBuf, endBuf, nrmBuf, entBuf, false)
     if state ~= 2 or buffer.readu8(hitBuf, 0) == 0 then return nil end
+    if skip then -- another rider or you: not in the way
+        local what = buffer.readstring(entBuf, 0, 16)
+        if what == myBike then return nil end
+        for _, o in ipairs(M.riders) do if o.bike == what then return nil end end
+    end
     local lx, ly = x2 - x1, y2 - y1
     local far = sqrt(lx * lx + ly * ly)
     for _, gap in ipairs({ 8, 4 }) do -- how the game spaces the three numbers
@@ -298,7 +304,7 @@ local function workJob(dt)
         if mySpeed > 3 then call("VEHICLE::SET_VEHICLE_FORWARD_SPEED", "h,f32,b->", j.bike, math.min(mySpeed, 22), false) end
         call("ENTITY::SET_ENTITY_MAX_HEALTH", "h,i32->", j.ped, 2000) -- they get up from a fall
         call("ENTITY::SET_ENTITY_HEALTH", "h,i32,h,b,b->", j.ped, 2000, NONE, false, false)
-        call("PED::SET_PED_CAN_BE_KNOCKED_OFF_VEHICLE", "h,i32->", j.ped, 1) -- not while they're settling in
+        call("PED::SET_PED_CAN_BE_KNOCKED_OFF_VEHICLE", "h,i32->", j.ped, 1) -- they stay on through knocks. A proper crash still takes them down
         call("PED::SET_DRIVER_ABILITY", "h,f32->", j.ped, 1)
         call("PED::SET_DRIVER_AGGRESSIVENESS", "h,f32->", j.ped, 0.2)
         for _, o in ipairs(riders) do -- close riding must not turn into a pile-up
@@ -336,7 +342,7 @@ local function lookForCars(dt)
         ours[r.bike] = true
         if r.px and r.gapNow and r.gapNow < 90 then cx += r.px; cy += r.py; cz += r.pz; n += 1 end
     end
-    for _, h in ipairs(near(cx / n, cy / n, cz / n, 60, 2)) do
+    for _, h in ipairs(near(cx / n, cy / n, cz / n, 48, 2, 90)) do
         if not ours[h] then
             local x, y, z = pos(h)
             local vx, vy = call("ENTITY::GET_ENTITY_VELOCITY", "h,i32->v3", h, 0)
@@ -424,12 +430,43 @@ local function fallen(r, dt, gap)
 end
 -- Where each one rides: metres behind you, metres to the side (right is positive).
 local SLOTS = { { 1.5, -2.6 }, { 3.5, 2.6 }, { 6.5, -1.5 }, { 8.5, 1.7 }, { 11.5, -2.6 }, { 13.5, 2.4 } }
+-- Puts a rider on the road you just rode, close behind you, where no car is.
+local function bring(r, i, gap)
+    for more = 0, 12, 4 do
+        local c = behind(12 + 3 * i + more)
+        if not c then return false end
+        local free = sqrt((c.x - mx) ^ 2 + (c.y - my) ^ 2) > 9
+        for _, o in ipairs(cars) do if (o.x - c.x) ^ 2 + (o.y - c.y) ^ 2 < 20 then free = false end end
+        if free then
+            r.w, r.still, r.moved, r.sent = nil, 0, 4, -1
+            r.off, r.line, r.pace, r.lastPitch, r.placed, r.bump = 0, nil, nil, nil, clock, nil
+            note("#%d brought up behind you, was %.0f m back", r.id, gap)
+            call("ENTITY::SET_ENTITY_COORDS_NO_OFFSET", "h,v3,b,b,b,f32->", r.bike, c.x, c.y, c.z + 0.5, false, false, false, 0)
+            call("ENTITY::SET_ENTITY_HEADING", "h,f32->", r.bike, c.h)
+            call("VEHICLE::SET_VEHICLE_FORWARD_SPEED", "h,f32,b->", r.bike, clamp(mySpeed + 2, 4, 30), false)
+            return true
+        end
+    end
+    return false
+end
 -- Five times a second for each rider. Returns false when the rider is gone.
 local function mind(r, i, dt, dial, rise, swerve)
     if not valid(r.bike) or not valid(r.ped) then return false, "the game removed them" end
     if call("PED::IS_PED_DEAD_OR_DYING", "h,b->b", r.ped, true) ~= false then return false, "dead" end
     local x, y, z = pos(r.bike)
     if not x then return false, "no position" end
+    if r.far then
+        if clock - r.far > 120 then return false, "left behind" end
+        if not behind(12 + 3 * i) then return true end
+        if not sitting(r.ped, r.bike) then
+            call("TASK::CLEAR_PED_TASKS_IMMEDIATELY", "h,b,b->", r.ped, false, false)
+            call("PED::SET_PED_INTO_VEHICLE", "h,h,i32->", r.ped, r.bike, -1)
+            r.offBike = 0
+        end
+        if r.brake then r.brake = nil; call("VEHICLE::SET_VEHICLE_HANDBRAKE", "h,b->", r.bike, false) end
+        if bring(r, i, sqrt((x - mx) ^ 2 + (y - my) ^ 2)) then r.far = nil end
+        return true
+    end
     if not sitting(r.ped, r.bike) then
         local away = sqrt((x - mx) ^ 2 + (y - my) ^ 2)
         if away > 320 then return false, "left behind on foot" end
@@ -438,6 +475,7 @@ local function mind(r, i, dt, dial, rise, swerve)
     if r.offBike > 0 then
         note("#%d back on after %.0f s", r.id, r.offBike)
         r.offBike, r.cool, r.fixed = 0, 5, nil
+        call("PED::SET_PED_CAN_BE_KNOCKED_OFF_VEHICLE", "h,i32->", r.ped, 1)
         call("PED::SET_BLOCKING_OF_NON_TEMPORARY_EVENTS", "h,b->", r.ped, true)
     end
     local v, dir = speedOf(r.bike), headingOf(r.bike)
@@ -501,15 +539,20 @@ local function mind(r, i, dt, dial, rise, swerve)
         if line ~= r.line then r.lineFor = 0.8 end
         r.line = line
     elseif r.lineFor <= 0 then r.line = nil end
-    -- A pole, a sign, a barrier on the line they're about to take? Then your own line, and off the gas if that's blocked too.
+    -- A pole, a sign or a car on the line they're about to take? Then the line you took. If a car's on that one, off the gas.
     if v > 4 then
-        local ox, oy = tx + math.cos(th) * (r.off or 0), ty + math.sin(th) * (r.off or 0)
-        local far = sqrt((ox - x) ^ 2 + (oy - y) ^ 2)
-        if far > 3 and ray(x, y, z + 0.35, ox, oy, tz + 0.35, 17, r.bike) then
+        local function blocked(off)
+            local ox, oy = tx + math.cos(th) * off, ty + math.sin(th) * off
+            local far = sqrt((ox - x) ^ 2 + (oy - y) ^ 2)
+            if far < 3 then return nil end
+            local part = math.min(1, 14 / far) -- not over the next crest
+            return ray(x, y, z + 0.6, x + (ox - x) * part, y + (oy - y) * part, z + (tz - z) * part + 0.6, 19, r.bike)
+        end
+        if blocked(r.off or 0) then
             if not r.pole then r.pole = true; note("#%d sees something ahead, %.1f m to the side", r.id, r.off or 0) end
-            r.bump, side, r.line = 1.2, clamp(0, low, high), nil
-            local d = far > 3 and ray(x, y, z + 0.35, tx, ty, tz + 0.35, 17, r.bike)
-            if d then slow = math.min(slow or 99, 2 + d * 0.7) end
+            r.bump, side, r.line, line = 1.2, clamp(0, low, high), nil, clamp(0, low, high)
+            local d = abs(r.off or 0) < 0.7 and blocked(0)
+            if d and d < v * 0.7 then slow = math.min(slow or 99, d) end
         else r.pole = nil end
     end
     r.dodging = slow and "wait" or r.line and "round" or nil
@@ -523,16 +566,7 @@ local function mind(r, i, dt, dial, rise, swerve)
     -- Too far or stuck: back onto your track, out of sight.
     if mySpeed > 4 and v < 1.5 then r.still += dt else r.still = 0 end
     if (gap > 38 or r.still > 3) and r.moved <= 0 then
-        local spot = behind(12 + 3 * i)
-        if spot and call("ENTITY::IS_ENTITY_ON_SCREEN", "h->b", r.bike) == false and sqrt((spot.x - mx) ^ 2 + (spot.y - my) ^ 2) > 9 then
-            r.w, r.still, r.moved, r.sent = nil, 0, 4, -1
-            r.off, r.line, r.pace, r.lastPitch, r.placed = 0, nil, nil, nil, clock
-            call("PED::SET_PED_CAN_BE_KNOCKED_OFF_VEHICLE", "h,i32->", r.ped, 1)
-            note("#%d caught up out of sight, was %.0f m back", r.id, gap)
-            call("ENTITY::SET_ENTITY_COORDS_NO_OFFSET", "h,v3,b,b,b,f32->", r.bike, spot.x, spot.y, spot.z + 0.5, false, false, false, 0)
-            call("ENTITY::SET_ENTITY_HEADING", "h,f32->", r.bike, spot.h)
-            call("VEHICLE::SET_VEHICLE_FORWARD_SPEED", "h,f32,b->", r.bike, clamp(mySpeed + 2, 4, 30), false)
-            return true
+        if call("ENTITY::IS_ENTITY_ON_SCREEN", "h->b", r.bike) == false and bring(r, i, gap) then return true
         elseif gap > 320 then return false, "left behind" end
     end
 
@@ -563,7 +597,7 @@ local function mind(r, i, dt, dial, rise, swerve)
     -- and working the bars. The line and the speed are held for it, in steer() and drive().
     r.want = speed
     r.push = call("ENTITY::IS_ENTITY_IN_AIR", "h->b", r.bike) ~= true
-    if r.placed and clock - r.placed > 4 then r.placed = nil; call("PED::SET_PED_CAN_BE_KNOCKED_OFF_VEHICLE", "h,i32->", r.ped, 3) end -- hard, not never
+    if r.placed and clock - r.placed > 4 then r.placed = nil end
     if r.sent < 0 or abs(speed - r.sent) > 3 and r.sentAt > 1 or r.sentAt > 1 then send(r, speed) end
     -- Wheelies: with you, or when they feel like it.
     local style = M.STYLES[dial.crewStyle]
@@ -786,7 +820,11 @@ function M.tick(dt, dial, seat, rise, swerve)
     myBike = seat
     local x, y, z = pos(seat or me)
     if not x then return end
-    if #trail > 0 and sqrt((x - trail[#trail].x) ^ 2 + (y - trail[#trail].y) ^ 2) > 60 then table.clear(trail) end -- you were moved
+    if #trail > 0 and sqrt((x - trail[#trail].x) ^ 2 + (y - trail[#trail].y) ^ 2) > 60 then -- you were moved: they come too, as soon as you've ridden a few metres there
+        table.clear(trail)
+        for _, r in ipairs(riders) do r.far, r.w, r.push, r.parked = clock, nil, false, nil end
+        if #riders > 0 then note("you were moved, bringing %d riders", #riders) end
+    end
     mx, my, mz, myDir, mySpeed = x, y, z, headingOf(seat or me), speedOf(seat or me)
     if mySpeed > 2.5 then
         local vx, vy = call("ENTITY::GET_ENTITY_VELOCITY", "h,i32->v3", seat or me, 0)
@@ -809,10 +847,14 @@ function M.tick(dt, dial, seat, rise, swerve)
         end
     end
     away = seat and 0 or away + slice
+    if call("CAMERA::IS_SCREEN_FADED_OUT", "->b") == true then -- loading somewhere: they wait
+        for _, r in ipairs(riders) do r.w, r.push, r.parked = nil, false, nil end
+        return
+    end
     local on = dial.on and dial.crew
     if away > 75 and M.busy() then M.left = true end
     if not on or away > 75 or call("VISE::_IS_MISSION_ACTIVE", "->b") == true or call("STREAMING::IS_PLAYER_SWITCH_IN_PROGRESS", "->b") == true
-        or call("CAMERA::IS_SCREEN_FADED_OUT", "->b") == true or call("PED::IS_PED_DEAD_OR_DYING", "h,b->b", me, true) ~= false then
+        or call("PED::IS_PED_DEAD_OR_DYING", "h,b->b", me, true) ~= false then
         if M.busy() then M.clear(false) end
         table.clear(trail)
         return

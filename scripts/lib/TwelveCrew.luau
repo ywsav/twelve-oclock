@@ -147,8 +147,8 @@ function M.busy() return #riders > 0 or job ~= nil end
 local WIDEST = 5
 local hitBuf, endBuf, nrmBuf, entBuf = buffer.create(32), buffer.create(32), buffer.create(32), buffer.create(32)
 -- Metres from the first point to a wall, a rail or something standing there, or nil if it's clear.
-local function ray(x1, y1, z1, x2, y2, z2, flags)
-    local id = call("SHAPETEST::START_EXPENSIVE_SYNCHRONOUS_SHAPE_TEST_LOS_PROBE", "v3,v3,i32,h,i32->i32", x1, y1, z1, x2, y2, z2, flags, myBike or me or NONE, 7)
+local function ray(x1, y1, z1, x2, y2, z2, flags, skip)
+    local id = call("SHAPETEST::START_EXPENSIVE_SYNCHRONOUS_SHAPE_TEST_LOS_PROBE", "v3,v3,i32,h,i32->i32", x1, y1, z1, x2, y2, z2, flags, skip or myBike or me or NONE, 7)
     if type(id) ~= "number" or id <= 0 then return nil end
     buffer.fill(hitBuf, 0, 0); buffer.fill(endBuf, 0, 0)
     local state = call("SHAPETEST::GET_SHAPE_TEST_RESULT", "i32,buf,buf,buf,buf,b->u32", id, hitBuf, endBuf, nrmBuf, entBuf, false)
@@ -407,6 +407,13 @@ local function fallen(r, dt, gap)
         note("#%d put back on out of sight", r.id)
         return true
     end
+    if r.offBike > 7 and r.putAt <= 0 and call("PED::IS_PED_RAGDOLL", "h->b", r.ped) == false then -- can't manage it on foot
+        r.putAt = 2
+        call("TASK::CLEAR_PED_TASKS_IMMEDIATELY", "h,b,b->", r.ped, false, false)
+        call("VEHICLE::SET_VEHICLE_ON_GROUND_PROPERLY", "h,b,i32,b->b", r.bike, false, 0, false)
+        call("PED::SET_PED_INTO_VEHICLE", "h,h,i32->", r.ped, r.bike, -1)
+        note("#%d helped back on", r.id)
+    end
     r.asked -= dt
     if r.offBike > 1.2 and r.asked <= 0 and call("PED::IS_PED_RAGDOLL", "h->b", r.ped) == false
         and call("TASK::IS_PED_GETTING_UP", "h->b", r.ped) == false then
@@ -442,9 +449,13 @@ local function mind(r, i, dt, dial, rise, swerve)
     local back = gap -- how far behind you, along the way you're going
     if gap < 30 then back = (mx - x) * -math.sin(myDir) + (my - y) * math.cos(myDir) end
     r.sentAt += dt; r.cool -= dt; r.moved -= dt
-    if r.bound ~= myBike and myBike then -- riding close must not knock you off
-        r.bound = myBike
+    -- Riding close must not knock anyone off. The game forgets this, so it's renewed.
+    for _, o in ipairs(riders) do
+        if o ~= r and o.px and (o.px - x) ^ 2 + (o.py - y) ^ 2 < 225 then call("ENTITY::SET_ENTITY_NO_COLLISION_ENTITY", "h,h,b->", r.bike, o.bike, false) end
+    end
+    if myBike and gap < 15 then
         call("ENTITY::SET_ENTITY_NO_COLLISION_ENTITY", "h,h,b->", r.bike, myBike, false)
+        call("ENTITY::SET_ENTITY_NO_COLLISION_ENTITY", "h,h,b->", myBike, r.bike, false)
         call("ENTITY::SET_ENTITY_NO_COLLISION_ENTITY", "h,h,b->", r.ped, myBike, false)
         if me then call("ENTITY::SET_ENTITY_NO_COLLISION_ENTITY", "h,h,b->", r.bike, me, false) end
     end
@@ -490,9 +501,20 @@ local function mind(r, i, dt, dial, rise, swerve)
         if line ~= r.line then r.lineFor = 0.8 end
         r.line = line
     elseif r.lineFor <= 0 then r.line = nil end
+    -- A pole, a sign, a barrier on the line they're about to take? Then your own line, and off the gas if that's blocked too.
+    if v > 4 then
+        local ox, oy = tx + math.cos(th) * (r.off or 0), ty + math.sin(th) * (r.off or 0)
+        local far = sqrt((ox - x) ^ 2 + (oy - y) ^ 2)
+        if far > 3 and ray(x, y, z + 0.35, ox, oy, tz + 0.35, 17, r.bike) then
+            if not r.pole then r.pole = true; note("#%d sees something ahead, %.1f m to the side", r.id, r.off or 0) end
+            r.bump, side, r.line = 1.2, clamp(0, low, high), nil
+            local d = far > 3 and ray(x, y, z + 0.35, tx, ty, tz + 0.35, 17, r.bike)
+            if d then slow = math.min(slow or 99, 2 + d * 0.7) end
+        else r.pole = nil end
+    end
     r.dodging = slow and "wait" or r.line and "round" or nil
     -- Ease across, never a jump to the side. Out of the way of a rail, at once.
-    local quick = (r.line and 11 or 3.5) * dt
+    local quick = ((r.line or r.bump) and 11 or 3.5) * dt
     r.off = r.off or 0
     r.off = clamp(r.off + clamp((r.line or side) - r.off, -quick, quick), low, high)
     r.tx, r.ty, r.tz = tx + math.cos(th) * r.off, ty + math.sin(th) * r.off, tz
@@ -545,9 +567,10 @@ local function mind(r, i, dt, dial, rise, swerve)
     if r.sent < 0 or abs(speed - r.sent) > 3 and r.sentAt > 1 or r.sentAt > 1 then send(r, speed) end
     -- Wheelies: with you, or when they feel like it.
     local style = M.STYLES[dial.crewStyle]
-    local able = v > 4 and v < 27 and r.turn < 0.6 and gap < 40 and not slow and not r.bump
+    local able = v > 4 and v < 27 and r.turn < 0.6 and gap < r.gap + 14 and not slow and not r.bump
     if r.w then
         if r.w.with and rise < 12 and not r.w.over then r.w.over = r.w.t + rnd(0.2, 1.8) end
+        if gap > r.gap + 20 and r.w.t > 1 then r.w.down = true end -- falling behind: down and catch up
         if swerve and not r.swerved and not r.w.flick and math.random() < 0.5 then r.w.flick, r.w.flickAt = math.random() < 0.5 and 1 or -1, r.w.t + rnd(0.1, 0.5) end
     elseif able then
         if rise > 18 then
@@ -582,7 +605,14 @@ local function drive(r, hx, hy, step)
                 for _, c in ipairs(cars) do
                     if x then close = math.min(close, sqrt((c.x + c.vx * ago - x) ^ 2 + (c.y + c.vy * ago - y) ^ 2)) end
                 end
-                note("#%d hit " .. (close < 6 and string.format("a car (%.0f m)", close) or string.format("a rail or wall (next car %.0f m)", close)) .. ": %.0f to %.0f mph, %.1f m to the side, room %.1f to %.1f%s", r.id, pace * 2.237, along * 2.237, r.off or 0, r.low or 0, r.high or 0,
+                local mate = 99
+                for _, o in ipairs(riders) do
+                    if o ~= r and x then
+                        local ox, oy = pos(o.bike)
+                        if ox then mate = math.min(mate, sqrt((ox - x) ^ 2 + (oy - y) ^ 2)) end
+                    end
+                end
+                note("#%d hit " .. (mate < 2.6 and string.format("another rider? (%.1f m)", mate) or close < 6 and string.format("a car (%.0f m)", close) or string.format("a rail or wall (next car %.0f m)", close)) .. ": %.0f to %.0f mph, %.1f m to the side, room %.1f to %.1f%s", r.id, pace * 2.237, along * 2.237, r.off or 0, r.low or 0, r.high or 0,
                     r.dodging and ", " .. r.dodging or "")
             end
             r.bump = 1.5

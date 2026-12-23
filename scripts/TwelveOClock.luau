@@ -315,19 +315,20 @@ local function ride()
             s *= 0.65 + 0.35 * abs(s)
             local fast = smooth((mph - 18) / 25)
             local ask, lean = -s * TURN * (1 - 0.25 * fast), LEAN * (1 - 0.3 * fast)
-            if w.swerve then ask, lean = -s * SWERVE * (1 - 0.37 * fast), LEAN + 14 * (1 - fast) end
+            if w.swerve then ask, lean = -s * SWERVE * (1 - 0.2 * fast), LEAN + 14 - 6 * fast end
             -- Plain steering builds gently into the turn, a swerve bites at once. The stick crossing over starts afresh.
             if s * w.ask > 0 then w.ask, w.bend = 0, 0 end
             if s == 0 then w.ask = 0 end
             w.ask = w.swerve and ask or w.ask + (ask - w.ask) * (1 - math.exp(-step / 0.42))
             ask = w.ask
-            if s ~= 0 then w.bend = clamp(w.bend + (ask - w.turn) * (w.swerve and 6 or 4) * step * mix, -60, 60)
+            if s ~= 0 then w.bend = clamp(w.bend + (ask - w.turn) * (w.swerve and 16 or 4) * step * mix, w.swerve and -140 or -60, w.swerve and 140 or 60)
             else w.bend *= math.exp(-step / 0.12) end
-            yaw += ((s ~= 0 and ask * (w.swerve and 1.3 or 1.15) + w.bend or w.turn * 0.5) - yaw) * mix
-            local level = clamp(5 * (tilt + math.sin(math.rad(lean)) * s), -1.5, 1.5)
+            yaw += ((s ~= 0 and ask * (w.swerve and 1.8 or 1.15) + w.bend or w.turn * 0.5) - yaw) * mix
+            local level = clamp(5 * (tilt + math.sin(math.rad(lean)) * s), w.swerve and -2.4 or -1.5, w.swerve and 2.4 or 1.5)
             roll += (level - roll) * mix
         end
-        yaw, roll = clamp(yaw, -170, 170), clamp(roll, -1.5, 1.5)
+        local most = w.swerve and 270 or 170
+        yaw, roll = clamp(yaw, -most, most), clamp(roll, w.swerve and -2.4 or -1.5, w.swerve and 2.4 or 1.5)
         local f = math.rad(front)
         rotate(v, w.hy * f + w.hx * roll, -w.hx * f + w.hy * roll, math.rad(yaw))
     end

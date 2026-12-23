@@ -82,6 +82,7 @@ end
 
 ---------------------------------------------------------------- state
 local here = false -- said that they're all here
+local fetch = nil -- your partner is being brought over
 local lead, leadOff = nil, false -- your partner's place in the crew: who's in it, and not again this time
 local function say(s) if M.say then pcall(M.say, s) end end
 local function unmark(r)
@@ -104,6 +105,7 @@ local riders, job, trail = {}, nil, {}
 M.riders = riders
 local pause, misses, away, look, made = 0, 0, 0, 0, 0
 local me, myBike, mx, my, mz, myDir, mySpeed = nil, nil, 0, 0, 0, 0, 0
+local leadCheck = 1
 local mate, mateBike = nil, nil -- the other lead, and what they're on, while they're with you
 local myBend = 0 -- how hard you're turning, radians a metre
 local kindNow = ""
@@ -117,12 +119,17 @@ local function remove(h, vehicle)
     if valid(h) then call("ENTITY::DELETE_ENTITY", "buf->", held(h)) end
 end
 -- The real Jason or Lucia: back to the game as they were, off the bike, which goes once nobody's on it.
-local function release(ped, bike)
+local function release(ped, bike, home)
     if valid(ped) and ped ~= call("PLAYER::PLAYER_PED_ID", "->h") then
         call("PED::SET_PED_KEEP_TASK", "h,b->", ped, false)
         call("PED::SET_BLOCKING_OF_NON_TEMPORARY_EVENTS", "h,b->", ped, false)
         call("PED::SET_PED_CAN_BE_KNOCKED_OFF_VEHICLE", "h,i32->", ped, 0)
         call("TASK::CLEAR_PED_TASKS", "h,b->", ped, true)
+        if home and call("VISE::_IS_MISSION_ACTIVE", "->b") ~= true then -- brought from elsewhere: back to their own day
+            if call("ENTITY::IS_ENTITY_ON_SCREEN", "h->b", ped) == false then call("PERSCHAR::_SET_PERSCHAR_POSITION", "h,v3->", home.pc, home.x, home.y, home.z) end
+            call("PERSCHAR::_RETASK_PERSISTENT_CHARACTER", "h->", home.pc)
+            note("partner: back to their own day")
+        end
     end
     if valid(bike) then
         call("VEHICLE::SET_VEHICLE_HANDBRAKE", "h,b->", bike, false)
@@ -132,7 +139,7 @@ end
 -- Out of sight they go. In sight they ride off as ordinary traffic.
 local function dismiss(r, now)
     unmark(r)
-    if r.real then return release(r.ped, r.bike) end
+    if r.real then return release(r.ped, r.bike, r.home) end
     local seen = not now and valid(r.bike) and call("ENTITY::IS_ENTITY_ON_SCREEN", "h->b", r.bike) ~= false
     if now or not seen then
         remove(r.ped, false); remove(r.bike, true)
@@ -149,7 +156,7 @@ local function forget(model) if model then call("STREAMING::SET_MODEL_AS_NO_LONG
 local function dropJob()
     if not job then return end
     if job.real then
-        if job.ped then release(job.ped, nil) end
+        if job.ped then release(job.ped, nil, job.home) end
         remove(job.bike, true)
     else remove(job.ped, false); remove(job.bike, true) end
     forget(job.loading)
@@ -160,7 +167,7 @@ function M.clear(now)
     for _, r in ipairs(riders) do dismiss(r, now) end
     table.clear(riders)
     here = false
-    lead, leadOff = nil, false
+    lead, leadOff, fetch = nil, false, nil
 end
 function M.count() return #riders end
 function M.busy() return #riders > 0 or job ~= nil end
@@ -245,22 +252,70 @@ local function startJob(dial)
     if not bikeModel or not pedModel then missed("no models") return end
     job = { step = "load", t = 0, bikeModel = bikeModel, pedModel = pedModel, want = "bike", tries = 0 }
 end
--- Jason or Lucia, whichever you aren't. With you already: the real one gets a bike. Not around: someone who looks like
--- them rides along, and the real one's day isn't touched.
-local LEADS = { "player_story000_00", "player_story000_01" }
-local function startLead()
+-- Your partner: Jason or Lucia, whichever you aren't. Always the real one, and only when the story has them free.
+-- A handful of reads, made when you call the crew and once a second while they ride. No answer counts as no.
+local JASON, LUCIA = 0x072B3FF4, 0xD058819F
+local function partner() -- name, who the game says they are, their body if it's loaded, why not
+    local mine = call("PLAYER::_GET_PLAYER_CHARACTER_HASH", "i32->u32", 0)
+    if mine ~= JASON and mine ~= LUCIA then return nil, nil, nil, "you're neither Jason nor Lucia" end
+    local id = mine == JASON and LUCIA or JASON
+    local name = id == LUCIA and "Lucia" or "Jason"
+    if call("VISE::_IS_MISSION_ACTIVE", "->b") ~= false then return name, nil, nil, "mission" end
+    if call("STREAMING::IS_PLAYER_SWITCH_IN_PROGRESS", "->b") ~= false then return name, nil, nil, "switching" end
+    local pc = call("PERSCHAR::_QUERY_PERSCHAR_INDEX_FROM_HASH", "u32->h", id)
+    if type(pc) ~= "string" or pc == NONE or not native.handle_valid(pc) then return name, nil, nil, "not in the story here" end
+    if call("PERSCHAR::_IS_PERSISTENT_CHARACTER_DEAD", "h->b", pc) ~= false then return name, pc, nil, "dead" end
+    if call("PERSCHAR::_IS_ENABLED_PERSISTENT_CHARACTER", "u32->b", id) ~= true then return name, pc, nil, "the story has them away" end
+    if call("PERSCHAR::_IS_ALLOWED_PERSISTENT_CHARACTER", "u32->b", id) ~= true or call("PERSCHAR::_IS_ALIVE_PERSISTENT_CHARACTER", "u32->b", id) ~= true then
+        return name, pc, nil, "the story is holding them back"
+    end
+    local with = call("PLAYER::_IS_SWITCH_PARTNER_ACTIVE", "->b") == true
+    if not with and call("PLAYER::_IS_IN_USE_STORY_CHARACTER", "u32->b", id) ~= false then return name, pc, nil, "busy in the story" end
+    local ped = call("PERSCHAR::_GET_PERSCHAR_PED_INDEX", "h->h", pc)
+    if not valid(ped) then ped = nil end
+    if ped and (ped == me or call("PED::IS_PED_DEAD_OR_DYING", "h,b->b", ped, true) ~= false) then return name, pc, nil, "hurt" end
+    return name, pc, ped, nil, with
+end
+local function leadJob(ped, pc, home)
     local bikeModel = myBike and modelOf(myBike)
     if not bikeModel then return end
-    local real = mate
-    local pedModel
-    if not real then
-        local mine = me and modelOf(me)
-        local a, b = string.lower(key(LEADS[1])), string.lower(key(LEADS[2]))
-        pedModel = mine == a and key(LEADS[2]) or mine == b and key(LEADS[1]) or nil
-        if not pedModel then leadOff = true; note("partner: you're neither Jason nor Lucia") return end
+    job = { step = "load", t = 0, bikeModel = bikeModel, want = "bike", tries = 0, lead = true, real = ped, pc = pc, home = home }
+end
+local function startLead(dt)
+    if fetch then -- on their way: loading in
+        fetch.t += dt
+        local ped = call("PERSCHAR::_GET_PERSCHAR_PED_INDEX", "h->h", fetch.pc)
+        if valid(ped) then
+            note("partner: %s loaded after %.1f s", fetch.name, fetch.t)
+            leadJob(ped, fetch.pc, fetch.home)
+            fetch = nil
+        elseif fetch.t > 12 then
+            note("partner: %s didn't load", fetch.name)
+            say(fetch.name .. " can't make it this time.")
+            fetch, leadOff = nil, true
+        end
+        return
     end
-    job = { step = "load", t = 0, bikeModel = bikeModel, pedModel = pedModel, want = "bike", tries = 0, lead = true, real = real }
-    note("partner: %s", real and "the real one is here, making a bike" or "not here, making a stand-in")
+    local name, pc, ped, why, with = partner()
+    if why then
+        note("partner: %s stays put, %s", name or "nobody", why)
+        if name then say(name .. " isn't free right now. The crew's still coming.") end
+        leadOff = true
+        return
+    end
+    local x, y, z = call("PERSCHAR::_GET_PERSCHAR_POSITION", "h->v3", pc)
+    local known = num(x) and num(y) and num(z)
+    local far = known and sqrt((x - mx) ^ 2 + (y - my) ^ 2) or -1
+    local home = known and not with and far > 80 and { pc = pc, x = x, y = y, z = z } or nil
+    note("partner: %s is free, %.0f m away, %s, %s", name, far, ped and "loaded" or "not loaded", with and "with you" or "on their own")
+    if DETAILS then note("partner: ownership free %s", tostring(call("PERSCHAR::_CAN_PERSCHAR_OWNERSHIP_BE_CLAIMED", "h,i32->b", pc, 0))) end
+    if ped then leadJob(ped, pc, home) return end
+    local c = behind(16)
+    if not c then return end
+    fetch = { pc = pc, t = 0, name = name, home = home }
+    note("partner: asking the game to load %s here", name) -- if anything goes wrong it's right after this line
+    call("PERSCHAR::_SET_PERSCHAR_POSITION", "h,v3->", pc, c.x, c.y, c.z)
+    call("PERSCHAR::_FORCE_SPAWN_PERSCHAR", "h->h", pc)
 end
 local function find(j, model, kind, reach)
     local best, bd = nil, reach
@@ -365,7 +420,7 @@ local function workJob(dt)
             if valid(o.bike) then call("ENTITY::SET_ENTITY_NO_COLLISION_ENTITY", "h,h,b->", j.bike, o.bike, false) end
         end
         nextId += 1
-        local one = { id = nextId, real = j.real ~= nil, lead = j.lead, placed = clock, quad = call("VEHICLE::IS_THIS_MODEL_A_QUADBIKE", "u64->b", j.bikeModel) == true, born = clock, ped = j.ped, bike = j.bike, sent = -1, sentAt = 99, fell = 0, still = 0, offBike = 0, cool = rnd(2, 5),
+        local one = { id = nextId, real = j.real ~= nil, home = j.home, placed = clock, quad = call("VEHICLE::IS_THIS_MODEL_A_QUADBIKE", "u64->b", j.bikeModel) == true, born = clock, ped = j.ped, bike = j.bike, sent = -1, sentAt = 99, fell = 0, still = 0, offBike = 0, cool = rnd(2, 5),
             solo = rnd(5, 14), moved = 0, bound = nil, dir = j.h, turn = 0 }
         if j.lead then lead = one; table.insert(riders, 1, one) else table.insert(riders, one) end -- your partner rides next to you
         misses, job, pause = 0, nil, 0.4
@@ -940,7 +995,13 @@ function M.tick(dt, dial, seat, rise, swerve)
     end
     if lead then
         if lead.real and lead.ped == mate then mate, mateBike = nil, nil -- already in the crew
-        elseif not lead.real and mate then lead.over = "the real one is here" end
+        end
+        leadCheck -= slice
+        if leadCheck <= 0 then
+            leadCheck = 1
+            local _, _, _, why = partner()
+            if why then lead.over = why end
+        end
         if lead.real and lead.ped == me then lead.over = "you switched to them" end
         if not dial.partner then lead.over = "turned off" end
     end
@@ -983,7 +1044,7 @@ function M.tick(dt, dial, seat, rise, swerve)
     end
     pause -= slice
     if job then workJob(slice)
-    elseif seat and dial.partner and not lead and not leadOff and pause <= 0 and behind(16) then startLead()
+    elseif seat and dial.partner and not lead and not leadOff and pause <= 0 and behind(16) then startLead(slice)
     elseif seat and #riders < most and pause <= 0 and behind(16) then
         if not plain and frames > 60 then plain = frame / frames end
         frame, frames = 0, 0

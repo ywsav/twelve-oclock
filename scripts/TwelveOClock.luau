@@ -463,7 +463,7 @@ if UI then
             crewRow,
             pick("Crew", "gang", Crew.GANGS, "Who rides with you, by the game's own gangs.\n\n**Street Riders** are everyday dirt bikers. **Mixed** is one from each."),
             pick("Bikes", "ride", Crew.BIKES, "What they ride. **Same as Mine** matches the bike you're on when they join."),
-            toggle("Bring Your Partner", "partner", "Jason or Lucia rides next to you, on the same bike as yours.\n\nIf they're with you already, they get their own bike and join in. If not, someone who looks just like them rides along. They don't count towards **Riders**."),
+            toggle("Bring Your Partner", "partner", "Jason or Lucia rides next to you, on the same bike as yours, wherever they are on the map. They go back to what they were doing afterwards.\n\nOnly when the story has them free. During missions, or when they're away or busy in the story, they stay put and only the crew comes. They don't count towards **Riders**."),
             toggle("Show Them on the Map", "crewMap", "A dot on the map for each rider."),
             slider("Riders", "riders", 1, "%d", "How many, not counting your partner. More riders cost more frames, so start low if the game is already struggling. At 0 it's just the two of you."),
             pick("Their Wheelies", "crewStyle", Crew.STYLES, "How often they wheelie on their own, and how many join in when you do."),

@@ -5,7 +5,7 @@
 - Hold the horn and flick the stick for a quick swerve
 - Let go of the stick and the gas and it drops like a real bike
 - Call a crew of up to six, who follow you and wheelie along. Nobody loads until you do
-- Bring your partner: Jason or Lucia rides next to you on the same bike as yours
+- Bring your partner: Jason or Lucia rides next to you on the same bike as yours, from wherever they are on the map. Only when the story has them free, never during missions
 - Tune it in the game: press F12, or on a bike hold D-pad down, then tap LB / L1
 
 **On a controller, hold the D-pad first, then tap LB / L1.** On a bike:

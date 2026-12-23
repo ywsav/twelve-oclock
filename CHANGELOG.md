@@ -7,7 +7,7 @@ First public download.
 - In-game settings page: F12, or LB / L1 + D-pad down on a bike
 - Strength switch: Light, Standard or Strong
 - Sliders for height, lift, drop, turning, swerve, lean and fade speed
-- Ride with a crew: up to six riders who follow you and wheelie along, by gang and by bike
+- Call a crew: up to six riders who follow you and wheelie along, by gang and by bike. Nobody loads until you call them
 - Your crew go round traffic, and get back on after a fall
 - Fixed: throwing the stick from one side to the other high up could steer the bike the wrong way
 - Fixed: a hard swerve could end the wheelie early

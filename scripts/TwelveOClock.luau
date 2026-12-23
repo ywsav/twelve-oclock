@@ -2,7 +2,7 @@
 -- Pull the stick back and give it gas from walking pace. Stick = how high. Gas = feather it up or down.
 -- Letting off the gas sinks the front slowly. Let go of the stick and the gas and it drops on its own weight. Left trigger = rear brake, lowers it. Stick forward = drop it.
 -- Horn and steer = quick swerve. The menu can put that on the handbrake (RB / R1) instead.
--- Crew: riders who follow and wheelie with you. Turn them on in the settings.
+-- Crew: riders who follow and wheelie with you. LB / L1 + D-pad right on a bike calls them, or the settings.
 -- Settings: F12, or LB / L1 + D-pad down on a bike. They're saved between sessions.
 -- Copyright (c) 2026 ywsav. All rights reserved. https://github.com/ywsav/twelve-oclock
 -- Don't run it with another wheelie mod, such as Better Wheels. Saving this file reloads it in game.
@@ -24,6 +24,7 @@ local FADE_MPH = 45         -- help starts fading here, and is gone 20 mph later
 -- Not in the menu
 local MENU_KEY = "F12"                    -- opens the settings
 local MENU_PAD = { "LB", "DPAD_DOWN" }    -- the same on a controller, only while you're on a bike
+local CREW_PAD = { "LB", "DPAD_RIGHT" }   -- calls the crew or sends them home, only while you're on a bike
 local LOW_ANGLE = 28        -- degrees at a light pull
 local FEATHER = 9           -- degrees light gas sits below full gas, with the stick held still
 local START_MPH = 1.5       -- slowest speed you can start one
@@ -31,7 +32,7 @@ local STREET_BIKES = 0.90   -- strength on motorcycles that aren't dirt bikes
 local QUADS = 1.0           -- quads and bicycles: it only holds a wheelie you already started
 local BICYCLES = 0.6
 local KEY = "CTRL"          -- keyboard: W + this key. The pad needs nothing
-local LOG_RIDES = false     -- true = writes each wheelie to vise.log when it ends. Turn it on for a bug report
+local LOG_RIDES = true     -- true = writes each wheelie to vise.log when it ends. Turn it on for a bug report
 
 ---------------------------------------------------------------- setup
 local native, input = vise.native, vise.input
@@ -68,6 +69,7 @@ do
         end
     end
 end
+dial.crew = false -- nobody loads until they're called
 local END_MPH
 local function apply()
     TOP_ANGLE, LOW_ANGLE = dial.height, math.min(BASE.low, dial.height - 15)
@@ -194,7 +196,7 @@ local function ride()
         local _, hx, hy = sideOf(v)
         if not hx then return end
         up = { kind = kind, last = now, hx = hx, hy = hy, pitch = pitch, raw = 0, rate = 0, aim = pitch, base = pitch,
-            trim = 0, turn = 0, time = 0, top = pitch, slow = mph, fast = mph, speed = speed, airTime = 0, tilt = nil, roll = 0, fall = 0, free = false, bend = 0, swerve = false, brakeTime = 0,  set = 0, noteAt = 0, notes = {} }
+            trim = 0, turn = 0, time = 0, top = pitch, slow = mph, fast = mph, speed = speed, airTime = 0, tilt = nil, roll = 0, fall = 0, free = false, bend = 0, ask = 0, swerve = false, brakeTime = 0,  set = 0, noteAt = 0, notes = {} }
         return
     end
 
@@ -311,11 +313,15 @@ local function ride()
             s *= 0.65 + 0.35 * abs(s)
             local fast = smooth((mph - 18) / 25)
             local ask, lean = -s * TURN * (1 - 0.25 * fast), LEAN * (1 - 0.3 * fast)
-            if w.swerve then ask, lean = -s * SWERVE * (1 - 0.37 * fast), LEAN + 11 * (1 - fast) end
-            if s * w.bend > 0 then w.bend = 0 end -- the stick crossed over: nothing is left from the other side
+            if w.swerve then ask, lean = -s * SWERVE * (1 - 0.37 * fast), LEAN + 14 * (1 - fast) end
+            -- Plain steering builds gently into the turn, a swerve bites at once. The stick crossing over starts afresh.
+            if s * w.ask > 0 then w.ask, w.bend = 0, 0 end
+            if s == 0 then w.ask = 0 end
+            w.ask = w.swerve and ask or w.ask + (ask - w.ask) * (1 - math.exp(-step / 0.42))
+            ask = w.ask
             if s ~= 0 then w.bend = clamp(w.bend + (ask - w.turn) * (w.swerve and 6 or 4) * step * mix, -60, 60)
             else w.bend *= math.exp(-step / 0.12) end
-            yaw += ((s ~= 0 and ask * 1.3 + w.bend or w.turn * 0.5) - yaw) * mix
+            yaw += ((s ~= 0 and ask * (w.swerve and 1.3 or 1.15) + w.bend or w.turn * 0.5) - yaw) * mix
             local level = clamp(5 * (tilt + math.sin(math.rad(lean)) * s), -1.5, 1.5)
             roll += (level - roll) * mix
         end
@@ -357,7 +363,16 @@ end
 -- Drawn by VISE's own UI kit, in the look of the game's Settings. Without the kit the mod runs on what's saved.
 local kitFound, UI = pcall(require, "ui_kit")
 if not kitFound or type(UI) ~= "table" or not UI.page then UI = nil end
-local page, linger = nil, 0
+local page, linger, crewRow = nil, 0, nil
+local function callCrew()
+    if not Crew then return end
+    dial.crew = not dial.crew
+    Crew.left = nil
+    if not UI then return end
+    if not dial.crew then UI.notify("Your crew is heading home.")
+    elseif not dial.on then UI.notify("Turn Twelve O'Clock on first, then call the crew."); dial.crew = false
+    else UI.notify("Your crew is on the way. Ride off and they'll pull up right behind you.") end
+end
 if UI then
     local tabs = {}
     local function strengthNow()
@@ -433,8 +448,10 @@ if UI then
             for i, one in ipairs(list) do names[i] = one[1] end
             return UI.choice(label, names, dial[id], function(_, i) change(id)(i) end, { id = id, desc = desc })
         end
+        crewRow = UI.action("Call the Crew", function() callCrew(); page:close() end, { id = "crewCall",
+                desc = "They pull up behind you as you ride off, stay with you and wheelie along. Press it again to send them home.\n\nNobody loads until you call them. On a controller it's also {LB} + D-pad right, on a bike." })
         page:add_tab({ name = "Crew", rows = {
-            toggle("Ride With a Crew", "crew", "Riders roll up behind you once you're moving, follow you, and wheelie along. They sit out story missions."),
+            crewRow,
             pick("Crew", "gang", Crew.GANGS, "Who rides with you, by the game's own gangs.\n\n**Street Riders** are everyday dirt bikers. **Mixed** is one from each."),
             pick("Bikes", "ride", Crew.BIKES, "What they ride. **Same as Mine** matches the bike you're on when they join."),
             toggle("Show Them on the Map", "crewMap", "A dot on the map for each rider."),
@@ -443,6 +460,7 @@ if UI then
         } })
     end
     for _, tab in ipairs(page.tabs) do table.insert(tabs, tab.list) end
+    if crewRow then crewRow = tabs[#tabs]:get("crewCall") end -- the kit keeps its own copy
 
     local function openPage()
         if page.is_open then page:close() return end
@@ -455,6 +473,7 @@ if UI then
     end
     UI.open_with(openPage, { key = MENU_KEY })
     UI.open_with(function() if seat or page.is_open then openPage() end end, { pad = MENU_PAD })
+    if Crew then UI.open_with(function() if seat and not page.is_open then callCrew() end end, { pad = CREW_PAD }) end
 end
 
 ---------------------------------------------------------------- every frame
@@ -494,6 +513,7 @@ vise.on_tick(function(dt)
     end
     if Crew and (dial.crew or Crew.busy()) then
         Crew.say = UI and UI.notify
+        if Crew.left then Crew.left, dial.crew = nil, false end -- you walked off: they're gone until you call again
         local ok, err = pcall(Crew.tick, num(dt) and dt or 0.016, dial, seat, up and up.pitch - up.base or 0, up ~= nil and up.swerve)
         if not ok then
             vise.log("Twelve O'Clock | crew off after an error: " .. tostring(err))
@@ -501,6 +521,7 @@ vise.on_tick(function(dt)
             Crew = nil
         end
     end
+    if crewRow then crewRow.label = dial.crew and "Send the Crew Home" or "Call the Crew" end
     if UI then
         -- The kit only runs on a bike, when its key goes down, and until its buttons are let go again.
         if page.is_open or input.is_down(MENU_KEY) then linger = 1 end

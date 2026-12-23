@@ -512,13 +512,18 @@ local LOCKED = {
     0xF4330038, 0xD7CAFCEF, 0x27AD4433, 0xEE2804D0,             -- VEH_ATTACK, VEH_AIM, VEH_PASSENGER_ATTACK, VEH_PASSENGER_AIM
     0x07CE1E61, 0x0283C582, 0xF84FA74F, 0xB2F377E8,             -- ATTACK, ATTACK2, AIM, MELEE_ATTACK
     0x889A626F, 0x0C97BAC7, 0xD0842EDF, 0xF78D7337, 0xAC4BD4F1, -- changing weapons
-    0x5B9FD4E2, 0x6E1F639B, 0x65D24C98, 0x63A0D258, 0xF1E2852C, 0x8A81C00C, 0xFEFAB9B4, -- gas, brake, handbrake, horn, steering, leaning, getting off
+    0x65D24C98, 0x63A0D258, 0xFEFAB9B4,                         -- handbrake, horn, getting off
 }
-local locked = 0
+local DRIVING = { 0x5B9FD4E2, 0x6E1F639B, 0xF1E2852C, 0x8A81C00C } -- gas, brake, steering, leaning: only while it's open
+local locked, closedFor = 0, 0
 local function lockControls(dt)
-    if page.is_open then locked = 0.25
+    if page.is_open then
+        locked, closedFor = 0.25, 0
+        for _, id in ipairs(DRIVING) do pcall(native.call, "PAD::DISABLE_CONTROL_ACTION", "i32,u32,b->", 0, id, false) end
     elseif locked > 0 then
-        -- Until the button that closed it is let go.
+        -- Until the button that closed it is let go, and never longer than a second.
+        closedFor += dt
+        if closedFor > 1 then locked = 0 return end
         local still = input.is_down("SPACE") or input.is_down("F")
         for _, b in ipairs({ "A", "B", "X", "Y", "LB", "RB" }) do still = still or input.pad_connected() and input.pad_is_down(b) end
         if not still then locked -= dt end

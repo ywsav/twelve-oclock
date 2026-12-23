@@ -367,6 +367,7 @@ local function workBack(dt)
         note("partner: %s", got and "on the back" or "didn't get on the back")
         if got then say(b.name .. " is on the back.") end
         back = nil
+        if valid(myBike) then call("VEHICLE::SET_VEHICLE_HANDBRAKE", "h,b->", myBike, false) end
         return
     end
     if b.again > 0 and (mySpeed < 2 and b.t < 11 or b.again < 1.3) then return end
@@ -760,10 +761,8 @@ local function mind(r, i, dt, dial, rise, swerve)
         r.want = 0
         return true
     end
-    if r.parked then -- off again, right away
-        r.parked, r.sent, r.pace = nil, -1, v
-        if r.brake then r.brake = nil; call("VEHICLE::SET_VEHICLE_HANDBRAKE", "h,b->", r.bike, false) end
-    end
+    if r.parked then r.parked, r.sent, r.pace = nil, -1, v end -- off again, right away
+    if r.brake then r.brake = nil; call("VEHICLE::SET_VEHICLE_HANDBRAKE", "h,b->", r.bike, false) end
     if r.line or r.bump then speed = math.min(speed, mySpeed + 3) end -- going round something: no charging
     if slow then
         speed = math.min(speed, slow)
@@ -1052,6 +1051,7 @@ function M.tick(dt, dial, seat, rise, swerve)
         if swapped and dial.on and (dial.crew or dial.duo) then swap(dial, seat) end
         lastMe, lastBike, lastRise, settle = me, seat, rise or 0, 0
     end
+    if seat and seat ~= myBike then call("VEHICLE::SET_VEHICLE_HANDBRAKE", "h,b->", seat, false) end -- yours now: nothing holds it
     myBike = seat
     local x, y, z = pos(seat or me)
     if not x then return end

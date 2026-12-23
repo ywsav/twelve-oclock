@@ -22,6 +22,7 @@
 - **You can steer.** Carve turns with the front in the air.
 - **Handbrake swerve.** Hold RB / R1 and flick the stick to cut sideways, then flick back.
 - **Real weight.** Let go of the stick and the gas and it drops on the game's own gravity.
+- **Tune it yourself.** An in-game settings page, from one Strength switch down to single sliders.
 - **Light on the game.** One small script. On foot or in a car, it only checks what you're riding four times a second.
 
 ## How to ride
@@ -38,7 +39,7 @@
 
 **First time?** Roll at 5 to 10 mph, pull the stick all the way back and hold R2 a bit over half. Once it's up, change the height with the stick, not the gas. Swerves are safest between 10 and 25 mph.
 
-Help fades out between 45 and 65 mph. Above that it's the game's own handling.
+By default, help fades out between 45 and 65 mph. Above that it's the game's own handling.
 
 ## What it works on
 
@@ -56,9 +57,9 @@ The controller is how it was built and tested. The keyboard controls haven't bee
 
 **You need** your own copy of the game (build 1.0.2.1) and [VISE](https://github.com/letilav0/VISE). It was made and tested on VISE 0.9.8.
 
-1. Download `Twelve-OClock-1.0.0.zip` from [the latest release](https://github.com/ywsav/twelve-oclock/releases/latest).
+1. Download `Twelve-OClock-1.1.0.zip` from [the latest release](https://github.com/ywsav/twelve-oclock/releases/latest).
 2. Copy the `scripts` folder from the zip into the folder that holds `vise.ini`. Merge it with the one that's there. Don't replace it.
-3. Start the game. `vise.log` should say `Twelve O'Clock 1.0.0 | ready`.
+3. Start the game. `vise.log` should say `Twelve O'Clock 1.1.0 | ready`.
 
 > [!IMPORTANT]
 > **Don't run it with another wheelie mod**, such as Better Wheels. They would fight over the same bike. Move the other script out of `scripts` first.
@@ -67,24 +68,34 @@ The controller is how it was built and tested. The keyboard controls haven't bee
 
 ## Settings
 
-Open `scripts/TwelveOClock.luau` in Notepad. The settings are at the top, each with a note. If VISE's script reload is on, saving the file updates the game right away.
+Press <kbd>F12</kbd>, or **LB / L1 + D-pad down** while you're on a bike and nearly stopped. Changes apply right away and are saved between sessions.
 
-| Setting | Default | What it changes |
+**In a hurry?** Set **Strength** to Light, Standard or Strong. Standard is how the mod was tuned.
+
+| Setting | Standard | What it changes |
 | --- | --- | --- |
-| `TOP_ANGLE` | 78 | Height at full stick. 60 is safer, 82 is the most it allows |
-| `TURN` | 55 | Steering while up |
-| `SWERVE` | 98 | How sharp the handbrake swerve is. 0 turns it off |
-| `WEIGHT` | 240 | How hard it falls when you let go |
-| `HANG` | 11 | How fast it sinks off the gas with the stick still back |
-| `BICYCLES` | 0.6 | 0 leaves bicycles alone |
+| **Strength** | Standard | Height, lift, steering and swerve in one step |
+| **Top Height** | 78° | How high the front goes at full stick, from 50° to 82° |
+| **Lift Speed** | 100 | How fast the front comes up |
+| **Natural Drop** | On | Let go and it falls on its own weight. Off, it sinks slowly |
+| **Drop Weight** | 100 | How hard that fall starts |
+| **Sink Off the Gas** | 100 | How fast it sinks off the gas with the stick still back |
+| **Turning** | 100 | How sharply you can steer with the front up |
+| **Swerve** | 100 | How sharp the handbrake swerve is. 0 turns it off |
+| **Lean** | 10° | How far the bike leans into a turn |
+| **Soft Power** | On | Eases the acceleration while you're up |
+| **Help Fades From** | 45 mph | The speed where the game's own handling starts taking over |
+| **Bikes** | All on | Turn it off for street bikes, quads or bicycles |
+
+**Restore Defaults** (Y / Triangle, or <kbd>F</kbd>) puts everything back to Standard. To change the menu's own buttons, edit `MENU_KEY` and `MENU_PAD` near the top of `scripts/TwelveOClock.luau`.
 
 ## Something wrong?
 
-Set `LOG_RIDES = true`, do the wheelie again, close the game and copy `vise.log` **before you start it again**, because every launch replaces it. Then [open an issue](https://github.com/ywsav/twelve-oclock/issues) with your bike, your VISE version and the lines that start with `Twelve O'Clock`.
+Set `LOG_RIDES = true` near the top of `scripts/TwelveOClock.luau`, do the wheelie again, close the game and copy `vise.log` **before you start it again**, because every launch replaces it. Then [open an issue](https://github.com/ywsav/twelve-oclock/issues) with your bike, your VISE version and the lines that start with `Twelve O'Clock`.
 
 ## Credits
 
-Built on [VISE](https://github.com/letilav0/VISE) by letilav0, with native declarations from [vi-natives](https://github.com/ragetools/vi-natives). Better Wheels showed which game controls to read. Written with help from Claude. Details are in [THIRD_PARTY.md](THIRD_PARTY.md).
+Built on [VISE](https://github.com/letilav0/VISE) by letilav0, whose UI kit draws the settings page, with native declarations from [vi-natives](https://github.com/ragetools/vi-natives). Better Wheels showed which game controls to read. Written with help from Claude. Details are in [THIRD_PARTY.md](THIRD_PARTY.md).
 
 ## Not open source
 

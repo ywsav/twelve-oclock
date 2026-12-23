@@ -1,8 +1,18 @@
 # Changelog
 
+## 1.1.0 (2026-12-23)
+
+First public download.
+
+- In-game settings page: F12, or LB / L1 + D-pad down on a bike
+- Strength switch: Light, Standard or Strong
+- Sliders for height, lift, drop, turning, swerve, lean and fade speed
+- Turn it off for street bikes, quads or bicycles
+- Standard rides exactly like 1.0.0
+
 ## 1.0.0 (2026-12-22)
 
-First public release.
+First version.
 
 - Controlled wheelies from about 2 mph, up to about 78 degrees
 - Stick sets the height; gas feathers it

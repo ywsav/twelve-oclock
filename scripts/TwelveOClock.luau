@@ -1,27 +1,33 @@
--- Twelve O'Clock 1.0.0 | slow, controlled wheelies up to near vertical | VISE 0.9.x, game build 1.0.2.1
+-- Twelve O'Clock 1.1.0 | slow, controlled wheelies up to near vertical | VISE 0.9.x, game build 1.0.2.1
 -- Pull the stick back and give it gas from walking pace. Stick = how high. Gas = feather it up or down.
 -- Letting off the gas sinks the front slowly. Let go of the stick and the gas and it drops on its own weight. Left trigger = rear brake, lowers it. Stick forward = drop it.
 -- RB / R1 and steer = quick swerve. RB / R1 on its own = drop it.
+-- Settings: F12, or LB / L1 + D-pad down on a bike. They're saved between sessions.
 -- Copyright (c) 2026 ywsav. All rights reserved. https://github.com/ywsav/twelve-oclock
 -- Don't run it with another wheelie mod, such as Better Wheels. Saving this file reloads it in game.
 
 ---------------------------------------------------------------- settings
-local TOP_ANGLE = 78        -- degrees at full stick. 90 is straight up. 60 = safer, 82 = the most it allows
-local LOW_ANGLE = 28        -- degrees at a light pull
+-- The settings menu starts from these and changes them for you. Edit them here only to change the defaults.
+local TOP_ANGLE = 78        -- degrees at full stick. 90 is straight up, 82 is the most it allows
 local LIFT_SPEED = 75       -- how fast the front comes up, degrees a second
-local HANG = 11             -- how fast it sinks with no gas while the stick is held back, degrees a second. Lower = floatier
-local WEIGHT = 240          -- how hard it falls when you let go of stick and gas. Below 45 degrees it's the game's own gravity
-local FEATHER = 9           -- degrees light gas sits below full gas, with the stick held still
-local START_MPH = 1.5       -- slowest speed you can start one
-local FADE_MPH = 45         -- help starts fading here
-local END_MPH = 65          -- fully the game's own handling from here
+local HANG = 11             -- how fast it sinks with no gas while the stick is held back, degrees a second
+local NATURAL = true        -- let go of stick and gas and it falls on its own weight. false = it sinks slowly
+local WEIGHT = 240          -- how hard that fall starts from high up. Below 45 degrees it's the game's own gravity
 local TURN = 55             -- steering while up, degrees a second. 0 = the game's own
-local CALM_POWER = true     -- softer acceleration while up, so it stays slow
 local SWERVE = 98           -- R1 and steer: quick swerve, degrees a second. 0 = R1 only drops it
 local LEAN = 10             -- degrees it leans into a turn while up
+local CALM_POWER = true     -- softer acceleration while up, so it stays slow
+local FADE_MPH = 45         -- help starts fading here, and is gone 20 mph later
+
+-- Not in the menu
+local MENU_KEY = "F12"                    -- opens the settings
+local MENU_PAD = { "LB", "DPAD_DOWN" }    -- the same on a controller, only while you're on a bike
+local LOW_ANGLE = 28        -- degrees at a light pull
+local FEATHER = 9           -- degrees light gas sits below full gas, with the stick held still
+local START_MPH = 1.5       -- slowest speed you can start one
 local STREET_BIKES = 0.90   -- strength on motorcycles that aren't dirt bikes
 local QUADS = 1.0           -- quads and bicycles: it only holds a wheelie you already started
-local BICYCLES = 0.6        -- 0 = leave bicycles alone
+local BICYCLES = 0.6
 local KEY = "CTRL"          -- keyboard: W + this key. The pad needs nothing
 local LOG_RIDES = false     -- true = writes each wheelie to vise.log when it ends. Turn it on for a bug report
 
@@ -32,16 +38,47 @@ for _, name in ipairs({ "sanchez", "manchez", "enduro" }) do DIRT[string.lower(v
 local clamp, sqrt, abs = math.clamp, math.sqrt, math.abs
 local function num(x) return type(x) == "number" and x == x and abs(x) < math.huge end
 local function smooth(x) local u = clamp(x, 0, 1); return u * u * (3 - 2 * u) end
-TOP_ANGLE = clamp(TOP_ANGLE, 30, 82)
-LOW_ANGLE = clamp(LOW_ANGLE, 15, TOP_ANGLE)
 
+-- What the menu changes. Percentages are of the values above, so 100 is always the mod as it was tuned.
+local BASE = { lift = LIFT_SPEED, hang = HANG, weight = WEIGHT, turn = TURN, swerve = SWERVE, low = LOW_ANGLE }
+local STANDARD = { on = true, height = clamp(TOP_ANGLE, 50, 82), lift = 100, turn = 100, swerve = 100, lean = LEAN,
+    natural = NATURAL, weight = 100, hang = 100, calm = CALM_POWER, fade = FADE_MPH, street = true, quads = true, bmx = true }
+local RANGE = { height = { 50, 82 }, lift = { 50, 150 }, turn = { 0, 150 }, swerve = { 0, 150 }, lean = { 0, 20 },
+    weight = { 50, 200 }, hang = { 50, 200 }, fade = { 25, 60 } }
+local STRENGTH = { -- the one-step setting. Everything it doesn't name stays as you have it
+    { height = 60, lift = 75, turn = 75, swerve = 70 },
+    { height = STANDARD.height, lift = 100, turn = 100, swerve = 100 },
+    { height = 82, lift = 130, turn = 125, swerve = 125 },
+}
+local dial = table.clone(STANDARD)
+do
+    local ok, saved = pcall(vise.storage.get, "settings")
+    if ok and type(saved) == "table" then
+        for k, v in pairs(STANDARD) do
+            local mine = saved[k]
+            if type(mine) == type(v) and (type(v) == "boolean" or num(mine)) then
+                dial[k] = RANGE[k] and clamp(mine, RANGE[k][1], RANGE[k][2]) or mine
+            end
+        end
+    end
+end
+local END_MPH
+local function apply()
+    TOP_ANGLE, LOW_ANGLE = dial.height, math.min(BASE.low, dial.height - 15)
+    LIFT_SPEED, HANG, WEIGHT = BASE.lift * dial.lift / 100, BASE.hang * dial.hang / 100, BASE.weight * dial.weight / 100
+    TURN, SWERVE, LEAN = BASE.turn * dial.turn / 100, BASE.swerve * dial.swerve / 100, dial.lean
+    NATURAL, CALM_POWER, FADE_MPH, END_MPH = dial.natural, dial.calm, dial.fade, dial.fade + 20
+end
+apply()
+
+local seat = nil                                      -- any bike, whether or not the settings leave it alone
 local bike, kind, strength, nextLook = nil, nil, 0, 0 -- what the player is riding, looked up four times a second
 local up = nil                                        -- the wheelie in progress
 local fault = false
 
 ---------------------------------------------------------------- the game
 local function lookUp()
-    bike = nil
+    bike, seat = nil, nil
     local ped = native.call("PLAYER::PLAYER_PED_ID", "->h")
     if not native.handle_valid(ped) then return end
     local v = native.call("PED::GET_VEHICLE_PED_IS_USING", "h,b->h", ped, false)
@@ -55,7 +92,9 @@ local function lookUp()
     elseif native.call("VEHICLE::IS_THIS_MODEL_A_QUADBIKE", "u64->b", model) == true then kind, strength = "quad", QUADS
     elseif native.call("VEHICLE::IS_THIS_MODEL_A_BIKE", "u64->b", model) == true then kind, strength = "street", STREET_BIKES
     else return end
-    if strength <= 0 then return end
+    seat = v
+    if strength <= 0 or kind == "street" and not dial.street or kind == "quad" and not dial.quads
+        or kind == "bicycle" and not dial.bmx then return end
     if kind ~= "bicycle" and native.call("VEHICLE::GET_IS_VEHICLE_ENGINE_RUNNING", "h->b", v) ~= true then return end
     if native.call("ENTITY::IS_ENTITY_IN_WATER", "h->b", v) ~= false then return end
     bike = v
@@ -208,7 +247,7 @@ local function ride()
     if brake > 0.05 then want, sink = w.base, math.max(sink, 20 + 70 * brake) end
     if w.drop then want, sink = w.base, 170 end
     -- Hands off: stick centred and no gas. It falls like any bike would.
-    w.free = pull == 0 and gas < 0.05 and abs(steer) < 0.4 and not w.swerve and not w.drop and w.kind ~= "bicycle"
+    w.free = NATURAL and pull == 0 and gas < 0.05 and abs(steer) < 0.4 and not w.swerve and not w.drop and w.kind ~= "bicycle"
     if w.free then w.fall = math.min(w.fall + WEIGHT * math.max(0.35, math.cos(math.rad(pitch))) * step, 150)
     else w.fall = 0 end
     if moving < 1 then want = w.base + (want - w.base) * moving end
@@ -295,6 +334,93 @@ local function ride()
     end
 end
 
+---------------------------------------------------------------- the settings menu
+-- Drawn by VISE's own UI kit, in the look of the game's Settings. Without the kit the mod runs on what's saved.
+local kitFound, UI = pcall(require, "ui_kit")
+if not kitFound or type(UI) ~= "table" or not UI.page then UI = nil end
+local page, linger = nil, 0
+if UI then
+    local tabs = {}
+    local function strengthNow()
+        for i, set in ipairs(STRENGTH) do
+            local same = true
+            for k, v in pairs(set) do same = same and dial[k] == v end
+            if same then return i end
+        end
+        return 4
+    end
+    local function refresh()
+        for _, tab in ipairs(tabs) do
+            for k, v in pairs(dial) do tab:set_value(k, v) end
+            tab:set_value("strength", strengthNow())
+        end
+    end
+    local function change(id) return function(v) dial[id] = v; apply(); refresh() end end
+    local function slider(label, id, step, format, desc)
+        return UI.slider(label, { id = id, min = RANGE[id][1], max = RANGE[id][2], step = step, value = dial[id],
+            format = format, desc = desc .. "\n\n**Standard:** " .. string.format(format, STANDARD[id]) }, change(id))
+    end
+    local function toggle(label, id, desc) return UI.toggle(label, dial[id], change(id), { id = id, desc = desc }) end
+
+    page = UI.page({
+        title = "Twelve O'Clock",
+        tabs = {
+            { name = "Wheelie", rows = {
+                toggle("Twelve O'Clock", "on", "Turns the whole mod on or off."),
+                UI.choice("Strength", { "Light", "Standard", "Strong", "Custom" }, strengthNow(), function(_, i)
+                    -- Custom is what it says once you've moved something yourself. It can't be picked.
+                    if i == 4 then i = strengthNow() == 1 and 3 or 1 end
+                    for k, v in pairs(STRENGTH[i]) do dial[k] = v end
+                    apply(); refresh()
+                end, { id = "strength", desc = "How much help you get, in one step. It sets the height, lift, steering and swerve together.\n\n**Standard** is how the mod was tuned." }),
+                UI.header("Lift"),
+                slider("Top Height", "height", 1, "%d\u{B0}", "How high the front goes with the stick all the way back. 90 is straight up."),
+                slider("Lift Speed", "lift", 5, "%d", "How fast the front comes up, in percent."),
+                UI.header("Coming Down"),
+                toggle("Natural Drop", "natural", "Let go of the stick and the gas and it falls on its own weight. Off, it sinks slowly instead."),
+                slider("Drop Weight", "weight", 10, "%d", "How hard it starts to fall from high up, in percent. Lower down it's always the game's own gravity. Needs Natural Drop."),
+                slider("Sink Off the Gas", "hang", 10, "%d", "How fast the front sinks when you're off the gas with the stick still back, in percent. Lower is floatier."),
+            } },
+            { name = "Steering", rows = {
+                UI.header("Turning"),
+                slider("Turning", "turn", 5, "%d", "How sharply you can steer with the front up, in percent. 0 leaves it to the game."),
+                slider("Swerve", "swerve", 5, "%d", "How sharp the swerve is when you hold {RB} and steer, in percent. At 0, {RB} only drops the wheelie."),
+                slider("Lean", "lean", 1, "%d\u{B0}", "How far the bike leans into a turn while it's up."),
+                UI.header("Speed"),
+                toggle("Soft Power", "calm", "Eases the acceleration while the front is up, so it's easier to stay slow."),
+                slider("Help Fades From (mph)", "fade", 5, "%d", "Above this speed the help fades out. 20 mph later it's all the game's own handling."),
+            } },
+            { name = "Bikes", rows = {
+                UI.header("Use It On"),
+                UI.info("Dirt bikes", "Always"),
+                toggle("Other Motorcycles", "street", "Sport bikes, choppers, scooters and the rest."),
+                toggle("Quads", "quads", "Holds and steers a wheelie you start yourself."),
+                toggle("Bicycles", "bmx", "Holds and steers a wheelie you start yourself."),
+            } },
+        },
+        hints = { { "extra", "Restore Defaults" } },
+        on_key = function(_, what)
+            if what ~= "extra" then return end
+            for k, v in pairs(STANDARD) do dial[k] = v end
+            apply(); refresh()
+        end,
+        on_close = function() pcall(vise.storage.set, "settings", table.clone(dial)) end,
+    })
+    for _, tab in ipairs(page.tabs) do table.insert(tabs, tab.list) end
+
+    local function openPage()
+        if page.is_open then page:close() return end
+        -- The page covers the screen, so not at speed.
+        if seat and native.call("ENTITY::GET_ENTITY_SPEED", "h->f32", seat) > 4.5 then
+            UI.notify("Slow down to open the Twelve O'Clock settings.")
+            return
+        end
+        page:open()
+    end
+    UI.open_with(openPage, { key = MENU_KEY })
+    UI.open_with(function() if seat or page.is_open then openPage() end end, { pad = MENU_PAD })
+end
+
 ---------------------------------------------------------------- every frame
 vise.on_tick(function(dt)
     if fault or not native.available() then return end
@@ -310,11 +436,27 @@ vise.on_tick(function(dt)
         end
         if up and bike ~= before then finish("off the bike") end
     end
-    if not bike then return end -- on foot or in a car: nothing else runs
+    if UI then
+        -- The kit only runs on a bike, when its key goes down, and until its buttons are let go again.
+        if page.is_open or input.is_down(MENU_KEY) then linger = 1 end
+        if seat or linger > 0 then
+            linger -= num(dt) and dt or 0.016
+            local ok, err = pcall(UI.tick, dt)
+            if not ok then
+                UI = nil
+                vise.log("Twelve O'Clock | settings menu off after an error: " .. tostring(err))
+            end
+        end
+        if page.is_open then
+            if up then finish("settings") end
+            return
+        end
+    end
+    if not bike or not dial.on then return end -- on foot or in a car: nothing else runs
     local ok, err = pcall(ride)
     if not ok then
         fault, up = true, nil
         vise.log("Twelve O'Clock | off after an error: " .. tostring(err))
     end
 end)
-vise.log("Twelve O'Clock 1.0.0 | ready")
+vise.log("Twelve O'Clock 1.1.0 | ready" .. (UI and "" or " | no settings menu, VISE's ui_kit wasn't found"))

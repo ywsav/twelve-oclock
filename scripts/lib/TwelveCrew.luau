@@ -83,6 +83,9 @@ end
 ---------------------------------------------------------------- state
 local here = false -- said that they're all here
 local fetch = nil -- your partner is being brought over
+local back, seatNow = nil, 1 -- your partner is getting on behind you; which way they ride
+local lastMe, lastBike, lastRise, switchFor, settle = nil, nil, 0, 0, 0 -- who you were, for when you switch
+local ours = {} -- bikes made for your partner
 local lead, leadOff = nil, false -- your partner's place in the crew: who's in it, and not again this time
 local function say(s) if M.say then pcall(M.say, s) end end
 local function unmark(r)
@@ -133,7 +136,7 @@ local function release(ped, bike, home)
     end
     if valid(bike) then
         call("VEHICLE::SET_VEHICLE_HANDBRAKE", "h,b->", bike, false)
-        letGo(bike)
+        if ours[bike] then letGo(bike); ours[bike] = nil end -- a bike that was yours stays as it is
     end
 end
 -- Out of sight they go. In sight they ride off as ordinary traffic.
@@ -167,7 +170,10 @@ function M.clear(now)
     for _, r in ipairs(riders) do dismiss(r, now) end
     table.clear(riders)
     here = false
-    lead, leadOff, fetch = nil, false, nil
+    lead, leadOff, fetch, back = nil, false, nil, nil
+    for h in ours do letGo(h) end
+    table.clear(ours)
+    lastMe, lastBike = nil, nil
 end
 function M.count() return #riders end
 function M.busy() return #riders > 0 or job ~= nil end
@@ -303,14 +309,15 @@ local function startLead(dt, anywhere)
         leadOff = true
         return
     end
-    local x, y, z = call("PERSCHAR::_GET_PERSCHAR_POSITION", "h->v3", pc)
+    local x, y, z
+    if ped then x, y, z = pos(ped) else x, y, z = call("PERSCHAR::_GET_PERSCHAR_POSITION", "h->v3", pc) end -- that one lags behind the person
     local known = num(x) and num(y) and num(z)
     local far = known and sqrt((x - mx) ^ 2 + (y - my) ^ 2) or -1
     local home = known and not with and far > 80 and { pc = pc, x = x, y = y, z = z } or nil
     note("partner: %s is free, %.0f m away, %s, %s", name, far, ped and "loaded" or "not loaded", with and "with you" or "on their own")
     if DETAILS then note("partner: ownership free %s", tostring(call("PERSCHAR::_CAN_PERSCHAR_OWNERSHIP_BE_CLAIMED", "h,i32->b", pc, 0))) end
     -- From across the map is a gamble: whatever the game had them doing there may still expect them.
-    if not with and not anywhere and (not ped or far < 0 or far > 80) then
+    if not anywhere and (not ped or far < 0 or far > 80) then
         note("partner: %s is too far away", name)
         say(name .. " is too far away. The crew's still coming.")
         leadOff = true
@@ -323,6 +330,42 @@ local function startLead(dt, anywhere)
     note("partner: asking the game to load %s here", name) -- if anything goes wrong it's right after this line
     call("PERSCHAR::_SET_PERSCHAR_POSITION", "h,v3->", pc, c.x, c.y, c.z)
     call("PERSCHAR::_FORCE_SPAWN_PERSCHAR", "h->h", pc)
+end
+-- Or they ride on the back of yours.
+local function startBack()
+    local name, _, ped, why = partner()
+    leadOff = true
+    if why then
+        note("partner: %s stays put, %s", name or "nobody", why)
+        if name then say(name .. " isn't free right now. The crew's still coming.") end
+        return
+    end
+    local x, y = pos(ped or NONE)
+    if not x or (x - mx) ^ 2 + (y - my) ^ 2 > 6400 then say(name .. " is too far away. The crew's still coming.") return end
+    if sitting(ped, myBike) then return end
+    if (call("VEHICLE::GET_VEHICLE_MAX_NUMBER_OF_PASSENGERS", "h->i32", myBike) or 0) < 1 or call("VEHICLE::IS_VEHICLE_SEAT_FREE", "h,i32->b", myBike, 0) ~= true then
+        say("There's no room for " .. name .. " on this one.")
+        return
+    end
+    back = { ped = ped, bike = myBike, t = 0, again = 0 }
+end
+local function workBack(dt)
+    local b = back
+    b.t += dt
+    b.again -= dt
+    if not valid(b.ped) or b.bike ~= myBike or b.t > 20 or sitting(b.ped, myBike) then
+        note("partner: %s", valid(b.ped) and myBike and sitting(b.ped, myBike) and "on the back" or "didn't get on the back")
+        back = nil
+        return
+    end
+    if b.again > 0 and (mySpeed < 2 and b.t < 11 or b.again < 1.3) then return end
+    if mySpeed < 2 and b.t < 9 then -- they walk over and get on
+        b.again = 9
+        call("TASK::TASK_ENTER_VEHICLE", "h,h,i32,i32,f32,i32->", b.ped, b.bike, 9000, 0, 2.0, 1)
+    else
+        b.again = 1.2
+        call("PED::SET_PED_INTO_VEHICLE", "h,h,i32->", b.ped, b.bike, 0)
+    end
 end
 local function find(j, model, kind, reach)
     local best, bd = nil, reach
@@ -389,7 +432,7 @@ local function workJob(dt)
         if isBike then
             j.bike, j.want = h, j.real and "seat" or "ped"
             j.ped = j.real
-            if j.real then call("PED::SET_BLOCKING_OF_NON_TEMPORARY_EVENTS", "h,b->", j.real, true) end
+            if j.real then ours[h] = true; call("PED::SET_BLOCKING_OF_NON_TEMPORARY_EVENTS", "h,b->", j.real, true) end
             call("VEHICLE::SET_VEHICLE_ON_GROUND_PROPERLY", "h,b,i32,b->b", h, false, 0, false)
         else
             j.ped, j.want = h, "seat"
@@ -847,8 +890,8 @@ local function hold(r, step)
     if size < 0.2 then return done(8, "fell over") end
     nx, ny = nx / size, ny / size
     if not w.pitch then
-        if flat < 0.7 then r.w = nil; r.cool = 2 return end
-        w.pitch = deg(math.atan2(z, flat)); w.base, w.aim, w.hx, w.hy = clamp(w.pitch, -12, 25), w.pitch, nx, ny
+        if flat < 0.7 and not w.held then r.w = nil; r.cool = 2 return end
+        w.pitch = deg(math.atan2(z, w.held and x * nx + y * ny or flat)); w.base, w.aim, w.hx, w.hy = w.held and 0 or clamp(w.pitch, -12, 25), w.pitch, nx, ny
         return
     end
     local spin = 0
@@ -907,6 +950,44 @@ local function hold(r, step)
     if r.want then drive(r, w.hx, w.hy, step) end
 end
 
+-- You switched between Jason and Lucia. The one you were takes the other's place in the crew, on the bike you left them on.
+local function swap(dial, seat)
+    for i = #riders, 1, -1 do
+        local r = riders[i]
+        if r.ped == me then
+            table.remove(riders, i)
+            unmark(r)
+            if valid(r.bike) then call("VEHICLE::SET_VEHICLE_HANDBRAKE", "h,b->", r.bike, false) end
+            if r == lead then lead = nil end
+        end
+    end
+    call("PED::SET_PED_CAN_BE_KNOCKED_OFF_VEHICLE", "h,i32->", me, 0)
+    call("PED::SET_BLOCKING_OF_NON_TEMPORARY_EVENTS", "h,b->", me, false)
+    call("PED::SET_PED_KEEP_TASK", "h,b->", me, false)
+    if job and job.real then dropJob() end
+    fetch, back, leadOff, leadCheck = nil, nil, false, 3
+    if lead or not dial.partner or dial.partnerSeat == 2 then return end
+    local ped, bike = lastMe, lastBike
+    if not bike or bike == seat or not valid(ped) or not valid(bike) or call("PED::IS_PED_DEAD_OR_DYING", "h,b->b", ped, true) ~= false then return end
+    local px, py = pos(ped)
+    local bx, by = pos(bike)
+    local x, y = pos(seat or me)
+    if not px or not bx or not x or (bx - x) ^ 2 + (by - y) ^ 2 > 6400 or (bx - px) ^ 2 + (by - py) ^ 2 > 900 then return end
+    call("PED::SET_BLOCKING_OF_NON_TEMPORARY_EVENTS", "h,b->", ped, true)
+    call("PED::SET_PED_CAN_BE_KNOCKED_OFF_VEHICLE", "h,i32->", ped, 1)
+    call("PED::SET_DRIVER_ABILITY", "h,f32->", ped, 1)
+    call("PED::SET_DRIVER_AGGRESSIVENESS", "h,f32->", ped, 0.2)
+    for _, o in ipairs(riders) do
+        if valid(o.bike) then call("ENTITY::SET_ENTITY_NO_COLLISION_ENTITY", "h,h,b->", bike, o.bike, false) end
+    end
+    nextId += 1
+    lead = { id = nextId, real = true, placed = clock, quad = call("VEHICLE::IS_THIS_MODEL_A_QUADBIKE", "u64->b", modelOf(bike)) == true, born = clock, ped = ped, bike = bike,
+        sent = -1, sentAt = 99, fell = 0, still = 0, offBike = 0, cool = rnd(2, 5), solo = rnd(5, 14), moved = 0, dir = headingOf(bike), turn = 0 }
+    table.insert(riders, 1, lead)
+    if lastRise > 18 and sitting(ped, bike) then startWheelie(lead, rnd(3, 6.5), false); lead.w.held = true end -- still up: they hold it
+    note("you switched: #%d takes over the bike you were on%s", nextId, lead.w and ", still up" or "")
+end
+
 ---------------------------------------------------------------- every frame
 -- seat: the bike you're on, or nil. rise: how high your front is. swerve: you're swerving.
 local last
@@ -916,9 +997,13 @@ function M.tick(dt, dial, seat, rise, swerve)
     if not num(now) then return end
     local step = last and (now - last) * 0.001 or 0
     last = now
+    if step > 10 then lastMe, lastBike = nil, nil end
     if step <= 0 or step > 0.3 then return end
+    local you = lead and call("PLAYER::PLAYER_PED_ID", "->h")
     for _, r in ipairs(riders) do
-        if r.w then
+        if r == lead and r.ped == you then -- you've just switched to them: hands off
+            r.w, r.push, r.parked = nil, false, nil
+        elseif r.w then
             if step > 0.12 then r.w = nil else hold(r, step) end
         elseif r.parked and step < 0.12 then
             if not r.brake then
@@ -939,6 +1024,19 @@ function M.tick(dt, dial, seat, rise, swerve)
 
     me = call("PLAYER::PLAYER_PED_ID", "->h")
     if not valid(me) then me = nil; dropJob() return end
+    -- Switching between Jason and Lucia: everyone keeps riding, and nothing's decided until you're in charge again.
+    local switching = call("STREAMING::IS_PLAYER_SWITCH_IN_PROGRESS", "->b") == true
+    local swapped = lastMe ~= nil and me ~= lastMe
+    switchFor = switching and switchFor + slice or 0
+    if swapped and not switching and not (seat and sitting(me, seat)) then settle += slice end
+    if switching and switchFor < 45 or swapped and not switching and settle > 0 and settle < 1.5 and not (seat and sitting(me, seat)) then
+        for _, r in ipairs(riders) do r.w, r.push, r.parked = nil, false, nil end
+        return
+    end
+    if not switching then
+        if swapped and dial.on and dial.crew then swap(dial, seat) end
+        lastMe, lastBike, lastRise, settle = me, seat, rise or 0, 0
+    end
     myBike = seat
     local x, y, z = pos(seat or me)
     if not x then return end
@@ -982,6 +1080,12 @@ function M.tick(dt, dial, seat, rise, swerve)
         return
     end
 
+    if (dial.partnerSeat or 1) ~= seatNow then -- on their own bike, or on the back of yours
+        seatNow = dial.partnerSeat or 1
+        back, leadOff = nil, false
+        if job and job.lead then dropJob() end
+        if lead and seatNow == 2 then lead.over = "getting on the back" end
+    end
     local kind = dial.gang .. "/" .. dial.ride
     if kind ~= kindNow then -- a new crew: the old one peels off
         kindNow = kind
@@ -1053,7 +1157,9 @@ function M.tick(dt, dial, seat, rise, swerve)
         end
     end
     pause -= slice
-    if job then workJob(slice)
+    if back then workBack(slice)
+    elseif job then workJob(slice)
+    elseif seat and dial.partner and seatNow == 2 and not lead and not leadOff and pause <= 0 then startBack()
     elseif seat and dial.partner and not lead and not leadOff and pause <= 0 and behind(16) then startLead(slice, dial.partnerFar == true)
     elseif seat and #riders < most and pause <= 0 and behind(16) then
         if not plain and frames > 60 then plain = frame / frames end

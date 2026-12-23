@@ -6,6 +6,7 @@
 - Let go of the stick and the gas and it drops like a real bike
 - Call a crew of up to six, who follow you and wheelie along. Nobody loads until you do
 - Bring your partner: Jason or Lucia rides next to you on the same bike as yours when they're with you or close by. Only when the story has them free, never during missions
+- They ride their own bike or sit on the back of yours. On their own bike, you can switch between them mid-ride and the crew stays with you
 - Tune it in the game: press F12, or on a bike hold D-pad down, then tap LB / L1
 
 **On a controller, hold the D-pad first, then tap LB / L1.** On a bike:

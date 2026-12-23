@@ -9,6 +9,8 @@ First public download.
 - Sliders for height, lift, drop, turning, swerve, lean and fade speed
 - Call a crew: up to six riders who follow you and wheelie along, by gang and by bike. Nobody loads until you call them
 - Bring your partner: Jason or Lucia rides next to you on the same bike as yours when they're with you or close by. Only when the story has them free, never during missions
+- Your partner can have their own bike or sit on the back of yours
+- Switch between Jason and Lucia while you ride: the crew stays with you
 - Your crew go round traffic, and get back on after a fall
 - Fixed: throwing the stick from one side to the other high up could steer the bike the wrong way
 - Fixed: a hard swerve could end the wheelie early

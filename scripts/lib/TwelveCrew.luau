@@ -124,6 +124,7 @@ local function dismiss(r, now)
         call("PED::SET_BLOCKING_OF_NON_TEMPORARY_EVENTS", "h,b->", r.ped, false)
         if sitting(r.ped, r.bike) then call("TASK::TASK_VEHICLE_DRIVE_WANDER", "h,h,f32,u32,b->", r.ped, r.bike, 14, 786603, false) end
     end
+    if r.brake and valid(r.bike) then call("VEHICLE::SET_VEHICLE_HANDBRAKE", "h,b->", r.bike, false) end
     letGo(r.ped); letGo(r.bike)
 end
 local function forget(model) if model then call("STREAMING::SET_MODEL_AS_NO_LONGER_NEEDED", "u64->", model) end end
@@ -499,7 +500,7 @@ local function mind(r, i, dt, dial, rise, swerve)
 
     -- Too far or stuck: back onto your track, out of sight.
     if mySpeed > 4 and v < 1.5 then r.still += dt else r.still = 0 end
-    if (gap > 45 or r.still > 3.5) and r.moved <= 0 then
+    if (gap > 38 or r.still > 3) and r.moved <= 0 then
         local spot = behind(12 + 3 * i)
         if spot and call("ENTITY::IS_ENTITY_ON_SCREEN", "h->b", r.bike) == false and sqrt((spot.x - mx) ^ 2 + (spot.y - my) ^ 2) > 9 then
             r.w, r.still, r.moved, r.sent = nil, 0, 4, -1
@@ -519,11 +520,18 @@ local function mind(r, i, dt, dial, rise, swerve)
     speed = clamp(math.min(speed, math.max(lead, mySpeed, 5) + 7), 0, 45)
     if speed < 0.8 or mySpeed < 1.2 and back < r.gap + 2.5 and gap < 25 or not myBike and gap < 25 then -- you stopped: they pull up
         r.w = nil
-        if r.sent ~= 0 or r.sentAt > 1.5 then
-            r.sent, r.sentAt = 0, 0
-            if v > 0.5 then call("VEHICLE::BRING_VEHICLE_TO_HALT", "h,f32,i32,b,b->", r.bike, 5.0, 2, false, false) end
+        if not r.parked then
+            r.parked = true
+            send(r, 0)
+            r.sent = 0
         end
+        if v < 0.6 and not r.brake then r.brake = true; call("VEHICLE::SET_VEHICLE_HANDBRAKE", "h,b->", r.bike, true) end
+        r.want = 0
         return true
+    end
+    if r.parked then -- off again, right away
+        r.parked, r.sent, r.pace = nil, -1, v
+        if r.brake then r.brake = nil; call("VEHICLE::SET_VEHICLE_HANDBRAKE", "h,b->", r.bike, false) end
     end
     if slow then
         speed = math.min(speed, slow)
@@ -569,14 +577,19 @@ local function drive(r, hx, hy, step)
     if pace > along + 4 or pace < along - 4 then
         if pace > along + 4 and pace > 5 then
             if not r.bump then
-                note("#%d hit something: %.0f to %.0f mph, %.1f m to the side, room %.1f to %.1f%s", r.id, pace * 2.237, along * 2.237, r.off or 0, r.low or 0, r.high or 0,
+                local x, y = pos(r.bike)
+                local ago, close = 0.25 - carsAt, 99
+                for _, c in ipairs(cars) do
+                    if x then close = math.min(close, sqrt((c.x + c.vx * ago - x) ^ 2 + (c.y + c.vy * ago - y) ^ 2)) end
+                end
+                note("#%d hit " .. (close < 6 and string.format("a car (%.0f m)", close) or string.format("a rail or wall (next car %.0f m)", close)) .. ": %.0f to %.0f mph, %.1f m to the side, room %.1f to %.1f%s", r.id, pace * 2.237, along * 2.237, r.off or 0, r.low or 0, r.high or 0,
                     r.dodging and ", " .. r.dodging or "")
             end
             r.bump = 1.5
         end
         pace = along
     end
-    pace += clamp(math.min(r.want, r.most or 99) - pace, -10 * step, 5.5 * step)
+    pace += clamp(math.min(r.want, r.most or 99) - pace, -10 * step, ((r.gapNow or 0) > (r.gap or 0) + 6 and 8 or 5.5) * step)
     r.pace = pace
     if pace < 0 then return end
     across *= math.exp(-step / 0.4)
@@ -721,6 +734,12 @@ function M.tick(dt, dial, seat, rise, swerve)
     for _, r in ipairs(riders) do
         if r.w then
             if step > 0.12 then r.w = nil else hold(r, step) end
+        elseif r.parked and step < 0.12 then
+            if not r.brake then
+                local x, y = call("ENTITY::GET_ENTITY_FORWARD_VECTOR", "h->v3", r.bike)
+                local flat = num(x) and num(y) and sqrt(x * x + y * y) or 0
+                if flat > 0.5 then r.want = 0; drive(r, x / flat, y / flat, step) end
+            end
         elseif r.push and step < 0.12 then steer(r, step)
         else r.pace, r.lastPitch = nil, nil
         end
@@ -762,7 +781,8 @@ function M.tick(dt, dial, seat, rise, swerve)
     away = seat and 0 or away + slice
     local on = dial.on and dial.crew
     if away > 75 and M.busy() then M.left = true end
-    if not on or away > 75 or call("VISE::_IS_MISSION_ACTIVE", "->b") == true or call("STREAMING::IS_PLAYER_SWITCH_IN_PROGRESS", "->b") == true then
+    if not on or away > 75 or call("VISE::_IS_MISSION_ACTIVE", "->b") == true or call("STREAMING::IS_PLAYER_SWITCH_IN_PROGRESS", "->b") == true
+        or call("CAMERA::IS_SCREEN_FADED_OUT", "->b") == true or call("PED::IS_PED_DEAD_OR_DYING", "h,b->b", me, true) ~= false then
         if M.busy() then M.clear(false) end
         table.clear(trail)
         return

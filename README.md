@@ -1,0 +1,93 @@
+<p align="center"><img src="docs/img/banner.jpg" alt="Twelve O'Clock: a rider in a ski mask holds a dirt bike in a near-vertical wheelie on a street of brick row houses, with two more riders behind" width="100%"></p>
+
+<p align="center">
+  <b>Slow, controlled wheelies for GTA VI story mode, all the way up.</b><br>
+  Lift the front from walking pace, hold it where you want it, steer it, swerve it, and let it drop like a real bike.
+</p>
+
+<p align="center"><sub>A free, unofficial fan mod for single-player story mode. Not affiliated with or endorsed by Rockstar Games or Take-Two Interactive.</sub></p>
+
+<p align="center">
+  <a href="https://github.com/ywsav/twelve-oclock/releases/latest"><b>Download</b></a> &nbsp;·&nbsp;
+  <a href="#install"><b>Install</b></a> &nbsp;·&nbsp;
+  <a href="#how-to-ride"><b>How to ride</b></a> &nbsp;·&nbsp;
+  <a href="#settings"><b>Settings</b></a> &nbsp;·&nbsp;
+  <a href="CHANGELOG.md"><b>Changelog</b></a>
+</p>
+
+## What it does
+
+- **Wheelies at low speed.** Start one from about 2 mph instead of building up speed first.
+- **It stays where you put it.** The stick sets the height, up to about 78°. Feather the gas without the front slamming down.
+- **You can steer.** Carve turns with the front in the air.
+- **Handbrake swerve.** Hold RB / R1 and flick the stick to cut sideways, then flick back.
+- **Real weight.** Let go of the stick and the gas and it drops on the game's own gravity.
+- **Light on the game.** One small script. On foot or in a car, it only checks what you're riding four times a second.
+
+## How to ride
+
+| Do this | Controller | Keyboard |
+| --- | --- | --- |
+| **Lift the front** | Left stick back + RT / R2 | <kbd>W</kbd> + <kbd>Ctrl</kbd> |
+| **Set the height** | How far back you pull the stick | Fixed height |
+| **Steer** | Left stick left or right | <kbd>A</kbd> / <kbd>D</kbd> |
+| **Swerve** | Hold RB / R1 and flick the stick sideways | <kbd>Space</kbd> + <kbd>A</kbd> / <kbd>D</kbd> |
+| **Come down a little** | Tap LT / L2 | Tap <kbd>S</kbd> |
+| **Natural drop** | Let go of the stick and the gas | Let go |
+| **Drop it now** | Stick forward, or RB / R1 without steering | <kbd>Space</kbd> without steering |
+
+**First time?** Roll at 5 to 10 mph, pull the stick all the way back and hold R2 a bit over half. Once it's up, change the height with the stick, not the gas. Swerves are safest between 10 and 25 mph.
+
+Help fades out between 45 and 65 mph. Above that it's the game's own handling.
+
+## What it works on
+
+| Vehicle | What you get | Tried in the game? |
+| --- | --- | --- |
+| **Dirt bikes** (Sanchez, Manchez, Enduro) | Everything | Yes, tuned on the Sanchez |
+| **Other motorcycles** | Everything | Not yet |
+| **Quads** | Holds, steers and swerves a wheelie you start yourself | Yes |
+| **BMX and bicycles** | Same as quads, with a softer hold | Not yet |
+| **Cars** | Nothing. It leaves them alone | |
+
+The controller is how it was built and tested. The keyboard controls haven't been tried in the game yet.
+
+## Install
+
+**You need** your own copy of the game (build 1.0.2.1) and [VISE](https://github.com/letilav0/VISE). It was made and tested on VISE 0.9.8.
+
+1. Download `Twelve-OClock-1.0.0.zip` from [the latest release](https://github.com/ywsav/twelve-oclock/releases/latest).
+2. Copy the `scripts` folder from the zip into the folder that holds `vise.ini`. Merge it with the one that's there. Don't replace it.
+3. Start the game. `vise.log` should say `Twelve O'Clock 1.0.0 | ready`.
+
+> [!IMPORTANT]
+> **Don't run it with another wheelie mod**, such as Better Wheels. They would fight over the same bike. Move the other script out of `scripts` first.
+
+**To update,** copy the new file over the old one. **To remove it,** delete `scripts/TwelveOClock.luau`.
+
+## Settings
+
+Open `scripts/TwelveOClock.luau` in Notepad. The settings are at the top, each with a note. If VISE's script reload is on, saving the file updates the game right away.
+
+| Setting | Default | What it changes |
+| --- | --- | --- |
+| `TOP_ANGLE` | 78 | Height at full stick. 60 is safer, 82 is the most it allows |
+| `TURN` | 55 | Steering while up |
+| `SWERVE` | 98 | How sharp the handbrake swerve is. 0 turns it off |
+| `WEIGHT` | 240 | How hard it falls when you let go |
+| `HANG` | 11 | How fast it sinks off the gas with the stick still back |
+| `BICYCLES` | 0.6 | 0 leaves bicycles alone |
+
+## Something wrong?
+
+Set `LOG_RIDES = true`, do the wheelie again, close the game and copy `vise.log` **before you start it again**, because every launch replaces it. Then [open an issue](https://github.com/ywsav/twelve-oclock/issues) with your bike, your VISE version and the lines that start with `Twelve O'Clock`.
+
+## Credits
+
+Built on [VISE](https://github.com/letilav0/VISE) by letilav0, with native declarations from [vi-natives](https://github.com/ragetools/vi-natives). Better Wheels showed which game controls to read. Written with help from Claude. Details are in [THIRD_PARTY.md](THIRD_PARTY.md).
+
+## Not open source
+
+**Copyright (c) 2026 ywsav. All rights reserved.** You can read the code here, but you don't have permission to reuse it. Play it for free, edit your own copy, and show it in videos. Please don't re-upload it, sell it, or put it in another mod or pack without written permission. The full terms are in [LICENSE](LICENSE).
+
+Single-player only. No game files are included or replaced. Grand Theft Auto and related names are trademarks of their owners.

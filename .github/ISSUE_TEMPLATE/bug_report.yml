@@ -1,0 +1,31 @@
+name: Something went wrong
+description: A crash, or a wheelie that doesn't feel right
+body:
+  - type: markdown
+    attributes:
+      value: Copy vise.log before you start the game again. Every launch replaces it.
+  - type: textarea
+    id: what
+    attributes: { label: What happened, description: "What were you doing, and what did you expect?" }
+    validations: { required: true }
+  - type: input
+    id: bike
+    attributes: { label: Bike, placeholder: "Sanchez" }
+    validations: { required: true }
+  - type: input
+    id: version
+    attributes: { label: Twelve O'Clock version, placeholder: "1.0.0" }
+    validations: { required: true }
+  - type: input
+    id: vise
+    attributes: { label: VISE version, placeholder: "0.9.8" }
+    validations: { required: true }
+  - type: dropdown
+    id: input
+    attributes: { label: Controls, options: [Controller, Keyboard] }
+  - type: textarea
+    id: log
+    attributes: { label: vise.log, description: "The lines that start with Twelve O'Clock. The full log can contain your Windows user name, so look through it first." }
+  - type: textarea
+    id: mods
+    attributes: { label: Other mods you use }

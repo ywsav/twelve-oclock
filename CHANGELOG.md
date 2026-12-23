@@ -8,6 +8,7 @@ First public download.
 - Strength switch: Light, Standard or Strong
 - Sliders for height, lift, drop, turning, swerve, lean and fade speed
 - Call a crew: up to six riders who follow you and wheelie along, by gang and by bike. Nobody loads until you call them
+- Bring your partner: Jason or Lucia rides next to you on the same bike as yours
 - Your crew go round traffic, and get back on after a fall
 - Fixed: throwing the stick from one side to the other high up could steer the bike the wrong way
 - Fixed: a hard swerve could end the wheelie early

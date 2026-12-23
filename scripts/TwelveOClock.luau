@@ -50,10 +50,10 @@ local function smooth(x) local u = clamp(x, 0, 1); return u * u * (3 - 2 * u) en
 local BASE = { lift = LIFT_SPEED, hang = HANG, weight = WEIGHT, turn = TURN, swerve = SWERVE, low = LOW_ANGLE }
 local STANDARD = { on = true, height = clamp(TOP_ANGLE, 50, 82), lift = 100, turn = 100, swerve = 100, lean = LEAN,
     natural = NATURAL, weight = 100, hang = 100, calm = CALM_POWER, fade = FADE_MPH, button = SWERVE_BUTTON, street = true, quads = true, bmx = true,
-    crew = false, crewMap = true, gang = 1, ride = 1, riders = 3, crewStyle = 2 }
+    crew = false, partner = true, crewMap = true, gang = 1, ride = 1, riders = 3, crewStyle = 2 }
 local RANGE = { height = { 50, 82 }, lift = { 50, 150 }, turn = { 0, 150 }, swerve = { 0, 150 }, lean = { 0, 20 },
     weight = { 50, 200 }, hang = { 50, 200 }, fade = { 25, 60 }, button = { 1, 2 },
-    gang = { 1, Crew and #Crew.GANGS or 1 }, ride = { 1, Crew and #Crew.BIKES or 1 }, riders = { 1, 6 }, crewStyle = { 1, 3 } }
+    gang = { 1, Crew and #Crew.GANGS or 1 }, ride = { 1, Crew and #Crew.BIKES or 1 }, riders = { 0, 6 }, crewStyle = { 1, 3 } }
 local STRENGTH = { -- the one-step setting. Everything it doesn't name stays as you have it
     { height = 60, lift = 75, turn = 75, swerve = 70 },
     { height = STANDARD.height, lift = 100, turn = 100, swerve = 100 },
@@ -463,8 +463,9 @@ if UI then
             crewRow,
             pick("Crew", "gang", Crew.GANGS, "Who rides with you, by the game's own gangs.\n\n**Street Riders** are everyday dirt bikers. **Mixed** is one from each."),
             pick("Bikes", "ride", Crew.BIKES, "What they ride. **Same as Mine** matches the bike you're on when they join."),
+            toggle("Bring Your Partner", "partner", "Jason or Lucia rides next to you, on the same bike as yours.\n\nIf they're with you already, they get their own bike and join in. If not, someone who looks just like them rides along. They don't count towards **Riders**."),
             toggle("Show Them on the Map", "crewMap", "A dot on the map for each rider."),
-            slider("Riders", "riders", 1, "%d", "How many. More riders cost more frames, so start low if the game is already struggling."),
+            slider("Riders", "riders", 1, "%d", "How many, not counting your partner. More riders cost more frames, so start low if the game is already struggling. At 0 it's just the two of you."),
             pick("Their Wheelies", "crewStyle", Crew.STYLES, "How often they wheelie on their own, and how many join in when you do."),
         } })
     end

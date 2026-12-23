@@ -82,6 +82,7 @@ end
 
 ---------------------------------------------------------------- state
 local here = false -- said that they're all here
+local lead, leadOff = nil, false -- your partner's place in the crew: who's in it, and not again this time
 local function say(s) if M.say then pcall(M.say, s) end end
 local function unmark(r)
     if not r.dot then return end
@@ -111,12 +112,27 @@ local frame, frames, plain = 0, 0, nil -- average frame time, to log what the cr
 local function remove(h, vehicle)
     if not valid(h) then return end
     if vehicle and me and sitting(me, h) then letGo(h) return end -- never from under the player
+    if not vehicle and (h == me or h == call("PLAYER::PLAYER_PED_ID", "->h") or h == call("PLAYER::_GET_PARTNER_PED", "->h")) then return end -- never Jason or Lucia
     call(vehicle and "VEHICLE::DELETE_VEHICLE" or "PED::DELETE_PED", "buf->", held(h))
     if valid(h) then call("ENTITY::DELETE_ENTITY", "buf->", held(h)) end
+end
+-- The real Jason or Lucia: back to the game as they were, off the bike, which goes once nobody's on it.
+local function release(ped, bike)
+    if valid(ped) and ped ~= call("PLAYER::PLAYER_PED_ID", "->h") then
+        call("PED::SET_PED_KEEP_TASK", "h,b->", ped, false)
+        call("PED::SET_BLOCKING_OF_NON_TEMPORARY_EVENTS", "h,b->", ped, false)
+        call("PED::SET_PED_CAN_BE_KNOCKED_OFF_VEHICLE", "h,i32->", ped, 0)
+        call("TASK::CLEAR_PED_TASKS", "h,b->", ped, true)
+    end
+    if valid(bike) then
+        call("VEHICLE::SET_VEHICLE_HANDBRAKE", "h,b->", bike, false)
+        letGo(bike)
+    end
 end
 -- Out of sight they go. In sight they ride off as ordinary traffic.
 local function dismiss(r, now)
     unmark(r)
+    if r.real then return release(r.ped, r.bike) end
     local seen = not now and valid(r.bike) and call("ENTITY::IS_ENTITY_ON_SCREEN", "h->b", r.bike) ~= false
     if now or not seen then
         remove(r.ped, false); remove(r.bike, true)
@@ -132,7 +148,10 @@ end
 local function forget(model) if model then call("STREAMING::SET_MODEL_AS_NO_LONGER_NEEDED", "u64->", model) end end
 local function dropJob()
     if not job then return end
-    remove(job.ped, false); remove(job.bike, true)
+    if job.real then
+        if job.ped then release(job.ped, nil) end
+        remove(job.bike, true)
+    else remove(job.ped, false); remove(job.bike, true) end
     forget(job.loading)
     job = nil
 end
@@ -141,6 +160,7 @@ function M.clear(now)
     for _, r in ipairs(riders) do dismiss(r, now) end
     table.clear(riders)
     here = false
+    lead, leadOff = nil, false
 end
 function M.count() return #riders end
 function M.busy() return #riders > 0 or job ~= nil end
@@ -196,6 +216,12 @@ local function behind(far)
     return nil
 end
 local function missed(why)
+    if job and job.lead then -- your partner's bike is no reason to call the whole crew off
+        note("partner: " .. why)
+        dropJob()
+        leadOff, pause = true, 1
+        return
+    end
     misses += 1
     log("no rider this time (" .. why .. ")")
     dropJob()
@@ -218,6 +244,23 @@ local function startJob(dial)
     made += 1
     if not bikeModel or not pedModel then missed("no models") return end
     job = { step = "load", t = 0, bikeModel = bikeModel, pedModel = pedModel, want = "bike", tries = 0 }
+end
+-- Jason or Lucia, whichever you aren't. With you already: the real one gets a bike. Not around: someone who looks like
+-- them rides along, and the real one's day isn't touched.
+local LEADS = { "player_story000_00", "player_story000_01" }
+local function startLead()
+    local bikeModel = myBike and modelOf(myBike)
+    if not bikeModel then return end
+    local real = mate
+    local pedModel
+    if not real then
+        local mine = me and modelOf(me)
+        local a, b = string.lower(key(LEADS[1])), string.lower(key(LEADS[2]))
+        pedModel = mine == a and key(LEADS[2]) or mine == b and key(LEADS[1]) or nil
+        if not pedModel then leadOff = true; note("partner: you're neither Jason nor Lucia") return end
+    end
+    job = { step = "load", t = 0, bikeModel = bikeModel, pedModel = pedModel, want = "bike", tries = 0, lead = true, real = real }
+    note("partner: %s", real and "the real one is here, making a bike" or "not here, making a stand-in")
 end
 local function find(j, model, kind, reach)
     local best, bd = nil, reach
@@ -282,7 +325,9 @@ local function workJob(dt)
         forget(j.loading)
         j.loading, j.step, j.t = nil, "load", 0
         if isBike then
-            j.bike, j.want = h, "ped"
+            j.bike, j.want = h, j.real and "seat" or "ped"
+            j.ped = j.real
+            if j.real then call("PED::SET_BLOCKING_OF_NON_TEMPORARY_EVENTS", "h,b->", j.real, true) end
             call("VEHICLE::SET_VEHICLE_ON_GROUND_PROPERLY", "h,b,i32,b->b", h, false, 0, false)
         else
             j.ped, j.want = h, "seat"
@@ -293,18 +338,26 @@ local function workJob(dt)
         end
     else -- on the bike
         if not valid(j.ped) or not valid(j.bike) then missed("lost while mounting") return end
-        call("ENTITY::SET_ENTITY_VISIBLE", "h,b->", j.ped, true) -- people can arrive hidden in this build
+        if not j.real then call("ENTITY::SET_ENTITY_VISIBLE", "h,b->", j.ped, true) end -- people can arrive hidden in this build
         if not sitting(j.ped, j.bike) then
-            if j.t > 7 then missed("couldn't mount") return end
+            if j.t > (j.real and 16 or 7) then missed("couldn't mount") return end
             j.again = (j.again or 0) - dt
+            if j.real and j.t < 8 and mySpeed < 2 and not sitting(j.ped, myBike or NONE) and call("ENTITY::IS_ENTITY_ON_SCREEN", "h->b", j.ped) ~= false then
+                -- You're watching: they walk over and get on.
+                if j.again <= 0 then j.again = 9; call("TASK::TASK_ENTER_VEHICLE", "h,h,i32,i32,f32,i32->", j.ped, j.bike, 9000, -1, 2.0, 1) end
+                return
+            end
+            if j.again > 2 then j.again = 0 end
             if j.again <= 0 then j.again = 1.2; call("PED::SET_PED_INTO_VEHICLE", "h,h,i32->", j.ped, j.bike, -1) end
             return
         end
-        call("ENTITY::SET_ENTITY_ALPHA", "h,i32,b->", j.ped, 255, false)
+        if not j.real then call("ENTITY::SET_ENTITY_ALPHA", "h,i32,b->", j.ped, 255, false) end
         call("VEHICLE::SET_VEHICLE_ENGINE_ON", "h,b,b,b->", j.bike, true, true, false)
         if mySpeed > 3 then call("VEHICLE::SET_VEHICLE_FORWARD_SPEED", "h,f32,b->", j.bike, math.min(mySpeed, 22), false) end
-        call("ENTITY::SET_ENTITY_MAX_HEALTH", "h,i32->", j.ped, 2000) -- they get up from a fall
-        call("ENTITY::SET_ENTITY_HEALTH", "h,i32,h,b,b->", j.ped, 2000, NONE, false, false)
+        if not j.real then
+            call("ENTITY::SET_ENTITY_MAX_HEALTH", "h,i32->", j.ped, 2000) -- they get up from a fall
+            call("ENTITY::SET_ENTITY_HEALTH", "h,i32,h,b,b->", j.ped, 2000, NONE, false, false)
+        end
         call("PED::SET_PED_CAN_BE_KNOCKED_OFF_VEHICLE", "h,i32->", j.ped, 1) -- they stay on through knocks. A proper crash still takes them down
         call("PED::SET_DRIVER_ABILITY", "h,f32->", j.ped, 1)
         call("PED::SET_DRIVER_AGGRESSIVENESS", "h,f32->", j.ped, 0.2)
@@ -312,8 +365,9 @@ local function workJob(dt)
             if valid(o.bike) then call("ENTITY::SET_ENTITY_NO_COLLISION_ENTITY", "h,h,b->", j.bike, o.bike, false) end
         end
         nextId += 1
-        table.insert(riders, { id = nextId, placed = clock, quad = call("VEHICLE::IS_THIS_MODEL_A_QUADBIKE", "u64->b", j.bikeModel) == true, born = clock, ped = j.ped, bike = j.bike, sent = -1, sentAt = 99, fell = 0, still = 0, offBike = 0, cool = rnd(2, 5),
-            solo = rnd(5, 14), moved = 0, bound = nil, dir = j.h, turn = 0 })
+        local one = { id = nextId, real = j.real ~= nil, lead = j.lead, placed = clock, quad = call("VEHICLE::IS_THIS_MODEL_A_QUADBIKE", "u64->b", j.bikeModel) == true, born = clock, ped = j.ped, bike = j.bike, sent = -1, sentAt = 99, fell = 0, still = 0, offBike = 0, cool = rnd(2, 5),
+            solo = rnd(5, 14), moved = 0, bound = nil, dir = j.h, turn = 0 }
+        if j.lead then lead = one; table.insert(riders, 1, one) else table.insert(riders, one) end -- your partner rides next to you
         misses, job, pause = 0, nil, 0.4
         log(string.format("rider %d is in", #riders))
         note("#%d joined, %.1f s to make, %.0f m back", nextId, j.all or 0, sqrt((j.x - mx) ^ 2 + (j.y - my) ^ 2))
@@ -402,7 +456,7 @@ local function fallen(r, dt, gap)
         r.fixed = true
         call("VEHICLE::SET_VEHICLE_FIXED", "h->", r.bike)
     end
-    if r.offBike > 30 then return false, "never got back on" end
+    if r.offBike > 30 or r.real and r.fell > 4 then return false, "never got back on" end
     r.putAt = (r.putAt or 0) - dt
     if r.offBike > 2.5 and gap > 12 and r.putAt <= 0 and (r.offBike > 8 and gap > 60 or call("ENTITY::IS_ENTITY_ON_SCREEN", "h->b", r.bike) == false
         and call("ENTITY::IS_ENTITY_ON_SCREEN", "h->b", r.ped) == false) then
@@ -873,32 +927,44 @@ function M.tick(dt, dial, seat, rise, swerve)
         made = 0
     end
     mate, mateBike = nil, nil
-    if #riders > 0 then -- Jason or Lucia, whichever you aren't
+    if #riders > 0 or dial.partner then -- Jason or Lucia, whichever you aren't
         local p = call("PLAYER::_GET_PARTNER_PED", "->h")
         if valid(p) and p ~= me then
             local px, py = pos(p)
-            if px and (px - mx) ^ 2 + (py - my) ^ 2 < 1600 then
+            if px and (px - mx) ^ 2 + (py - my) ^ 2 < 3600 and call("PED::IS_PED_DEAD_OR_DYING", "h,b->b", p, true) == false then
                 mate = p
                 local v = call("PED::GET_VEHICLE_PED_IS_USING", "h,b->h", p, false)
                 if valid(v) then mateBike = v end
             end
         end
     end
+    if lead then
+        if lead.real and lead.ped == mate then mate, mateBike = nil, nil -- already in the crew
+        elseif not lead.real and mate then lead.over = "the real one is here" end
+        if lead.real and lead.ped == me then lead.over = "you switched to them" end
+        if not dial.partner then lead.over = "turned off" end
+    end
+    local most = dial.riders + (lead and 1 or 0)
     lookForCars(slice)
     for i = #riders, 1, -1 do
         local r = riders[i]
         r.px, r.py, r.pz = pos(r.bike)
         local stay, why = false, "fewer riders"
-        if i <= dial.riders then stay, why = mind(r, i, slice, dial, rise, swerve) end
+        if r.over then why = r.over
+        elseif i <= most then stay, why = mind(r, i, slice, dial, rise, swerve) end
         if not stay then
             note("#%d gone: %s, %.0f m from you, rode %.0f s, fell %d times", r.id, why or "?", r.gapNow or -1, clock - r.born, r.fell)
             table.remove(riders, i)
             dismiss(r, false)
+            if r == lead then
+                lead = nil
+                if r.real and not r.over then leadOff = true end -- they'd rather not: left alone until you call again
+            end
             pause = math.max(pause, 2)
         end
     end
     for _, r in ipairs(riders) do mark(r, dial.crewMap ~= false) end
-    if not here and #riders > 0 and #riders >= dial.riders then
+    if not here and #riders > 0 and #riders >= most and (lead or leadOff or not dial.partner) then
         here = true
         say(#riders == 1 and "Your rider is with you." or string.format("Your crew is here: %d riders with you.", #riders))
     end
@@ -917,11 +983,12 @@ function M.tick(dt, dial, seat, rise, swerve)
     end
     pause -= slice
     if job then workJob(slice)
-    elseif seat and #riders < dial.riders and pause <= 0 and behind(16) then
+    elseif seat and dial.partner and not lead and not leadOff and pause <= 0 and behind(16) then startLead()
+    elseif seat and #riders < most and pause <= 0 and behind(16) then
         if not plain and frames > 60 then plain = frame / frames end
         frame, frames = 0, 0
         startJob(dial)
-    elseif plain and #riders == dial.riders and frames > 300 then
+    elseif plain and #riders == most and frames > 300 then
         log(string.format("%d riders: %.1f ms a frame, %.1f before they came", #riders, frame / frames * 1000, plain * 1000))
         plain = nil
     end

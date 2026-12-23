@@ -103,8 +103,9 @@ Nobody loads until you call them. On a bike, **hold D-pad right, then tap LB / L
 | Setting | Choices |
 | --- | --- |
 | **Crew** | Street Riders, San4San, PTT Youngin$, M7, Guardia Brothers, La Polilla Negra, Final Chapter, Kingfishers, Kolt & Associates, or Mixed |
+| **Bring Your Partner** | On or off. Jason or Lucia, whichever you aren't, rides next to you on the same bike as yours. If they're with you already they get their own bike. If not, someone who looks just like them rides along |
 | **Bikes** | Dirt Bikes, Dirt Bikes & Quads, Quads, Sport Bikes, Choppers, Street Mix, or Same as Mine |
-| **Riders** | 1 to 6 (standard is 3). More riders cost more frames |
+| **Riders** | 0 to 6, plus your partner (standard is 3). More riders cost more frames |
 | **Their Wheelies** | Chill, Normal or Nonstop |
 
 They ride in a tight group around you and stop when you stop. You get a message when they're on the way and when they're all there, and a dot on the map for each one (**Show Them on the Map** turns that off). They go round traffic, get back on after a fall, sit out story missions, and go home if you walk away from your bike for over a minute.

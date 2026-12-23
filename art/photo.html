@@ -1,0 +1,11 @@
+<!doctype html><!-- Banner, cover and social preview, over an in-game picture by ywsav. Fonts: Anton, Permanent Marker (SIL Open Font License). --><meta charset="utf-8"><style>
+@font-face{font-family:An;src:url(/tmp/f/node_modules/@fontsource/anton/files/anton-latin-400-normal.woff2)}
+@font-face{font-family:Mk;src:url(/tmp/f/node_modules/@fontsource/permanent-marker/files/permanent-marker-latin-400-normal.woff2)}
+*{margin:0;box-sizing:border-box}body{width:100vw;height:100vh;overflow:hidden;background:#000;position:relative}
+#p{position:absolute;inset:0;background:url(../docs/img/crew-2.jpg) 50% var(--y)/cover}
+#s{position:absolute;inset:0;background:linear-gradient(180deg,#000a 0,#0000 45%)}
+h1{position:absolute;left:4.2%;top:var(--t);font:400 var(--f)/.98 An;color:#F6F0E2;text-transform:uppercase;letter-spacing:.005em}
+p{position:absolute;left:4.5%;font:400 calc(var(--f)*.235)/1 Mk;color:#FF7A1A;transform:rotate(-2deg);transform-origin:0 0}
+</style><div id="p"></div><div id="s"></div><h1>Twelve<br>O’Clock</h1><p>Front wheel up. Bring the crew.</p><script>
+const C={banner:[158,'4.2%','60%'],cover:[112,'4.5%','50%'],social:[104,'4.2%','60%']}[new URLSearchParams(location.search).get('k')];const r=document.body.style;r.setProperty('--f',C[0]+'px');r.setProperty('--t',C[1]);r.setProperty('--y',C[2]);
+document.fonts.ready.then(()=>{const h=document.querySelector('h1').getBoundingClientRect();document.querySelector('p').style.top=h.bottom+C[0]*.15+'px'})</script>

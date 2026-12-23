@@ -1,4 +1,4 @@
-<p align="center"><img src="docs/img/banner.jpg" alt="Twelve O'Clock: a rider in a ski mask holds a dirt bike in a near-vertical wheelie on a street of brick row houses, with two more riders behind" width="100%"></p>
+<p align="center"><img src="docs/img/banner.jpg" alt="Twelve O'Clock: a rider holds a dirt bike in a near-vertical wheelie at night, with four more riders on dirt bikes and a quad wheelieing behind him" width="100%"></p>
 
 <p align="center">
   <b>Slow, controlled wheelies for GTA VI story mode, all the way up.</b><br>
@@ -95,6 +95,8 @@ Press <kbd>F12</kbd>. On a controller, on a bike and nearly stopped: **hold D-pa
 > **Hold the D-pad first, then tap LB / L1.** Other mods, such as Leonida and drug dealing mods, use the same buttons the other way round (LB / L1 first). In the wrong order you'll set off theirs, and this mod won't react.
 
 ### The crew
+
+<img src="docs/img/crew-1.jpg" alt="In the game: a crew of five on dirt bikes and a quad, all in wheelies behind the player" width="100%">
 
 Nobody loads until you call them. On a bike, **hold D-pad right, then tap LB / L1**, or pick **Call the Crew** in the Crew tab, then ride off. They pull up right behind you. Do it again to send them home.
 

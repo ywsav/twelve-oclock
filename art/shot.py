@@ -1,6 +1,6 @@
 import asyncio,sys
 from playwright.async_api import async_playwright
-S={'banner':(1920,960),'social':(1280,640),'cover':(1280,720),'icon':(512,512)}
+S={'icon':(512,512)}  # the rest is photo.py now
 async def m():
     async with async_playwright() as p:
         b=await p.chromium.launch(executable_path='/usr/bin/google-chrome',args=['--no-sandbox'])

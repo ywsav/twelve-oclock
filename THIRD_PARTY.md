@@ -10,7 +10,7 @@ These belong to their own authors. Everything else in Twelve O'Clock is copyrigh
 | [Anton](https://fonts.google.com/specimen/Anton) | Lettering in the pictures. No font files are included | SIL Open Font License |
 | [Permanent Marker](https://fonts.google.com/specimen/Permanent+Marker) | Lettering in the pictures. No font files are included | Apache License 2.0 |
 
-The artwork was drawn for Twelve O'Clock.
+The icon was drawn for Twelve O'Clock. The other pictures were taken in the game by ywsav.
 
 ## VISE
 

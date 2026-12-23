@@ -103,6 +103,7 @@ local riders, job, trail = {}, nil, {}
 M.riders = riders
 local pause, misses, away, look, made = 0, 0, 0, 0, 0
 local me, myBike, mx, my, mz, myDir, mySpeed = nil, nil, 0, 0, 0, 0, 0
+local mate, mateBike = nil, nil -- the other lead, and what they're on, while they're with you
 local myBend = 0 -- how hard you're turning, radians a metre
 local kindNow = ""
 local frame, frames, plain = 0, 0, nil -- average frame time, to log what the crew costs
@@ -156,7 +157,7 @@ local function ray(x1, y1, z1, x2, y2, z2, flags, skip)
     if state ~= 2 or buffer.readu8(hitBuf, 0) == 0 then return nil end
     if skip then -- another rider or you: not in the way
         local what = buffer.readstring(entBuf, 0, 16)
-        if what == myBike then return nil end
+        if what == myBike or what == mateBike then return nil end
         for _, o in ipairs(M.riders) do if o.bike == what then return nil end end
     end
     local lx, ly = x2 - x1, y2 - y1
@@ -337,7 +338,7 @@ local function lookForCars(dt)
     carsAt = 0.25
     table.clear(cars)
     local cx, cy, cz, n = mx, my, mz, 1
-    local ours = { [myBike or 0] = true }
+    local ours = { [myBike or 0] = true, [mateBike or 0] = true }
     for _, r in ipairs(riders) do
         ours[r.bike] = true
         if r.px and r.gapNow and r.gapNow < 90 then cx += r.px; cy += r.py; cz += r.pz; n += 1 end
@@ -429,7 +430,7 @@ local function fallen(r, dt, gap)
     return true
 end
 -- Where each one rides: metres behind you, metres to the side (right is positive).
-local SLOTS = { { 1.5, -2.6 }, { 3.5, 2.6 }, { 6.5, -1.5 }, { 8.5, 1.7 }, { 11.5, -2.6 }, { 13.5, 2.4 } }
+local SLOTS = { { 1.5, -2.6 }, { 3.5, 2.6 }, { 6.5, -1.5 }, { 8.5, 1.7 }, { 11.5, -2.6 }, { 13.5, 2.4 }, { 16.5, -1.5 } }
 -- Puts a rider on the road you just rode, close behind you, where no car is.
 local function bring(r, i, gap)
     for more = 0, 12, 4 do
@@ -482,7 +483,7 @@ local function mind(r, i, dt, dial, rise, swerve)
     local turned = (dir - r.dir + math.pi) % (2 * math.pi) - math.pi
     r.turn, r.dir, r.speed = abs(turned) / dt, dir, v
     local gap = sqrt((x - mx) ^ 2 + (y - my) ^ 2 + (z - mz) ^ 2)
-    local slot = SLOTS[i] or SLOTS[#SLOTS]
+    local slot = SLOTS[mateBike and mateBike ~= myBike and i + 1 or i] or SLOTS[#SLOTS] -- your partner's place is next to you
     r.gap, r.gapNow = slot[1], gap
     local back = gap -- how far behind you, along the way you're going
     if gap < 30 then back = (mx - x) * -math.sin(myDir) + (my - y) * math.cos(myDir) end
@@ -490,6 +491,10 @@ local function mind(r, i, dt, dial, rise, swerve)
     -- Riding close must not knock anyone off. The game forgets this, so it's renewed.
     for _, o in ipairs(riders) do
         if o ~= r and o.px and (o.px - x) ^ 2 + (o.py - y) ^ 2 < 225 then call("ENTITY::SET_ENTITY_NO_COLLISION_ENTITY", "h,h,b->", r.bike, o.bike, false) end
+    end
+    if mate and gap < 40 then
+        call("ENTITY::SET_ENTITY_NO_COLLISION_ENTITY", "h,h,b->", r.bike, mate, false)
+        if mateBike and mateBike ~= myBike then call("ENTITY::SET_ENTITY_NO_COLLISION_ENTITY", "h,h,b->", r.bike, mateBike, false) end
     end
     if myBike and gap < 15 then
         call("ENTITY::SET_ENTITY_NO_COLLISION_ENTITY", "h,h,b->", r.bike, myBike, false)
@@ -565,7 +570,7 @@ local function mind(r, i, dt, dial, rise, swerve)
 
     -- Too far or stuck: back onto your track, out of sight.
     if mySpeed > 4 and v < 1.5 then r.still += dt else r.still = 0 end
-    if (gap > 38 or r.still > 3) and r.moved <= 0 then
+    if (gap > 32 or r.still > (gap > 14 and 1.6 or 3)) and r.moved <= 0 then
         if call("ENTITY::IS_ENTITY_ON_SCREEN", "h->b", r.bike) == false and bring(r, i, gap) then return true
         elseif gap > 320 then return false, "left behind" end
     end
@@ -589,6 +594,7 @@ local function mind(r, i, dt, dial, rise, swerve)
         r.parked, r.sent, r.pace = nil, -1, v
         if r.brake then r.brake = nil; call("VEHICLE::SET_VEHICLE_HANDBRAKE", "h,b->", r.bike, false) end
     end
+    if r.line or r.bump then speed = math.min(speed, mySpeed + 3) end -- going round something: no charging
     if slow then
         speed = math.min(speed, slow)
         if r.w then r.w.down = true end
@@ -653,7 +659,7 @@ local function drive(r, hx, hy, step)
         end
         pace = along
     end
-    pace += clamp(math.min(r.want, r.most or 99) - pace, -10 * step, ((r.gapNow or 0) > (r.gap or 0) + 6 and 8 or 5.5) * step)
+    pace += clamp(math.min(r.want, r.most or 99) - pace, -10 * step, ((r.gapNow or 0) > (r.gap or 0) + 6 and 10 or 6) * step)
     r.pace = pace
     if pace < 0 then return end
     across *= math.exp(-step / 0.4)
@@ -669,8 +675,8 @@ local function aim(r, x, y, hx, hy)
     local err = math.atan2(hx * dy - hy * dx, hx * dx + hy * dy)
     local v = math.max(r.pace or r.speed or 0, 2)
     local bend = 2 * math.sin(clamp(abs(err), 0, 1.57)) / math.max(far, 5)
-    r.most = math.max(4, sqrt(8 / math.max(bend, 0.001)))
-    return math.sign(err) * math.min(v * bend, 1.9, 9 / v + 0.3)
+    r.most = math.max(5, sqrt(17 / math.max(bend, 0.001)))
+    return math.sign(err) * math.min(v * bend, 1.9, 15 / v + 0.3)
 end
 -- Every frame, for a rider with both wheels down.
 local function steer(r, step)
@@ -865,6 +871,18 @@ function M.tick(dt, dial, seat, rise, swerve)
         kindNow = kind
         if M.busy() then M.clear(false); pause = 1.5 end
         made = 0
+    end
+    mate, mateBike = nil, nil
+    if #riders > 0 then -- Jason or Lucia, whichever you aren't
+        local p = call("PLAYER::_GET_PARTNER_PED", "->h")
+        if valid(p) and p ~= me then
+            local px, py = pos(p)
+            if px and (px - mx) ^ 2 + (py - my) ^ 2 < 1600 then
+                mate = p
+                local v = call("PED::GET_VEHICLE_PED_IS_USING", "h,b->h", p, false)
+                if valid(v) then mateBike = v end
+            end
+        end
     end
     lookForCars(slice)
     for i = #riders, 1, -1 do

@@ -8,7 +8,8 @@ First public download.
 - Strength switch: Light, Standard or Strong
 - Sliders for height, lift, drop, turning, swerve, lean and fade speed
 - Turn it off for street bikes, quads or bicycles
-- Standard rides exactly like 1.0.0
+- The swerve moved from the handbrake to the horn, so RB / R1 stays free. The menu can switch it back
+- Apart from the button, Standard rides exactly like 1.0.0
 
 ## 1.0.0 (2026-12-22)
 

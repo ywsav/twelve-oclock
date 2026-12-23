@@ -20,7 +20,7 @@
 - **Wheelies at low speed.** Start one from about 2 mph instead of building up speed first.
 - **It stays where you put it.** The stick sets the height, up to about 78°. Feather the gas without the front slamming down.
 - **You can steer.** Carve turns with the front in the air.
-- **Handbrake swerve.** Hold RB / R1 and flick the stick to cut sideways, then flick back.
+- **Quick swerve.** Hold the horn and flick the stick to cut sideways, then flick back.
 - **Real weight.** Let go of the stick and the gas and it drops on the game's own gravity.
 - **Tune it yourself.** An in-game settings page, from one Strength switch down to single sliders.
 - **Light on the game.** One small script. On foot or in a car, it only checks what you're riding four times a second.
@@ -32,10 +32,12 @@
 | **Lift the front** | Left stick back + RT / R2 | <kbd>W</kbd> + <kbd>Ctrl</kbd> |
 | **Set the height** | How far back you pull the stick | Fixed height |
 | **Steer** | Left stick left or right | <kbd>A</kbd> / <kbd>D</kbd> |
-| **Swerve** | Hold RB / R1 and flick the stick sideways | <kbd>Space</kbd> + <kbd>A</kbd> / <kbd>D</kbd> |
+| **Swerve** | Hold the horn and flick the stick sideways | Horn + <kbd>A</kbd> / <kbd>D</kbd> |
 | **Come down a little** | Tap LT / L2 | Tap <kbd>S</kbd> |
 | **Natural drop** | Let go of the stick and the gas | Let go |
-| **Drop it now** | Stick forward, or RB / R1 without steering | <kbd>Space</kbd> without steering |
+| **Drop it now** | Stick forward | Let go |
+
+The swerve uses the game's own horn button, so it follows your button layout and leaves RB / R1 free.
 
 **First time?** Roll at 5 to 10 mph, pull the stick all the way back and hold R2 a bit over half. Once it's up, change the height with the stick, not the gas. Swerves are safest between 10 and 25 mph.
 
@@ -81,7 +83,8 @@ Press <kbd>F12</kbd>, or **LB / L1 + D-pad down** while you're on a bike and nea
 | **Drop Weight** | 100 | How hard that fall starts |
 | **Sink Off the Gas** | 100 | How fast it sinks off the gas with the stick still back |
 | **Turning** | 100 | How sharply you can steer with the front up |
-| **Swerve** | 100 | How sharp the handbrake swerve is. 0 turns it off |
+| **Swerve** | 100 | How sharp the swerve is. 0 turns it off |
+| **Swerve Button** | Horn | Horn, or Handbrake (RB / R1). The handbrake also drops the wheelie if you don't steer |
 | **Lean** | 10° | How far the bike leans into a turn |
 | **Soft Power** | On | Eases the acceleration while you're up |
 | **Help Fades From** | 45 mph | The speed where the game's own handling starts taking over |

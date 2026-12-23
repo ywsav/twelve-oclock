@@ -2,7 +2,7 @@
 
 - Lift the front from about 2 mph and hold it up to about 78°
 - Steer while you're up
-- Hold RB / R1 and flick the stick for a quick swerve
+- Hold the horn and flick the stick for a quick swerve
 - Let go of the stick and the gas and it drops like a real bike
 - Tune it in the game: press F12, or LB / L1 + D-pad down on a bike
 

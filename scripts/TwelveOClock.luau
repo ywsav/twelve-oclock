@@ -1,7 +1,7 @@
 -- Twelve O'Clock 1.1.0 | slow, controlled wheelies up to near vertical | VISE 0.9.x, game build 1.0.2.1
 -- Pull the stick back and give it gas from walking pace. Stick = how high. Gas = feather it up or down.
 -- Letting off the gas sinks the front slowly. Let go of the stick and the gas and it drops on its own weight. Left trigger = rear brake, lowers it. Stick forward = drop it.
--- RB / R1 and steer = quick swerve. RB / R1 on its own = drop it.
+-- Horn and steer = quick swerve. The menu can put that on the handbrake (RB / R1) instead.
 -- Settings: F12, or LB / L1 + D-pad down on a bike. They're saved between sessions.
 -- Copyright (c) 2026 ywsav. All rights reserved. https://github.com/ywsav/twelve-oclock
 -- Don't run it with another wheelie mod, such as Better Wheels. Saving this file reloads it in game.
@@ -14,7 +14,8 @@ local HANG = 11             -- how fast it sinks with no gas while the stick is 
 local NATURAL = true        -- let go of stick and gas and it falls on its own weight. false = it sinks slowly
 local WEIGHT = 240          -- how hard that fall starts from high up. Below 45 degrees it's the game's own gravity
 local TURN = 55             -- steering while up, degrees a second. 0 = the game's own
-local SWERVE = 98           -- R1 and steer: quick swerve, degrees a second. 0 = R1 only drops it
+local SWERVE = 98           -- horn and steer: quick swerve, degrees a second. 0 = off
+local SWERVE_BUTTON = 1     -- 1 = the horn, 2 = the handbrake, which also drops the wheelie if you don't steer
 local LEAN = 10             -- degrees it leans into a turn while up
 local CALM_POWER = true     -- softer acceleration while up, so it stays slow
 local FADE_MPH = 45         -- help starts fading here, and is gone 20 mph later
@@ -42,9 +43,9 @@ local function smooth(x) local u = clamp(x, 0, 1); return u * u * (3 - 2 * u) en
 -- What the menu changes. Percentages are of the values above, so 100 is always the mod as it was tuned.
 local BASE = { lift = LIFT_SPEED, hang = HANG, weight = WEIGHT, turn = TURN, swerve = SWERVE, low = LOW_ANGLE }
 local STANDARD = { on = true, height = clamp(TOP_ANGLE, 50, 82), lift = 100, turn = 100, swerve = 100, lean = LEAN,
-    natural = NATURAL, weight = 100, hang = 100, calm = CALM_POWER, fade = FADE_MPH, street = true, quads = true, bmx = true }
+    natural = NATURAL, weight = 100, hang = 100, calm = CALM_POWER, fade = FADE_MPH, button = SWERVE_BUTTON, street = true, quads = true, bmx = true }
 local RANGE = { height = { 50, 82 }, lift = { 50, 150 }, turn = { 0, 150 }, swerve = { 0, 150 }, lean = { 0, 20 },
-    weight = { 50, 200 }, hang = { 50, 200 }, fade = { 25, 60 } }
+    weight = { 50, 200 }, hang = { 50, 200 }, fade = { 25, 60 }, button = { 1, 2 } }
 local STRENGTH = { -- the one-step setting. Everything it doesn't name stays as you have it
     { height = 60, lift = 75, turn = 75, swerve = 70 },
     { height = STANDARD.height, lift = 100, turn = 100, swerve = 100 },
@@ -151,6 +152,12 @@ end
 local function ride()
     local lean, gas, brake, steer, drop = controls()
     if not (num(lean) and num(gas) and num(brake) and num(steer)) then return finish("no controls") end
+    -- The horn is read from the game, so it's whatever button the player has it on. R1 is then left alone.
+    local swerving = drop
+    if dial.button == 1 then
+        drop = false
+        swerving = up ~= nil and native.call("PAD::IS_CONTROL_PRESSED", "i32,u32->b", 0, 0x63A0D258) == true -- INPUT_VEH_HORN
+    end
     if not up and (lean < 0.22 or drop or brake > 0.3) then return end
     -- Past the balance point a bike left alone goes over backwards, so a drop is pushed down first, then let go.
     if up and lean < (abs(steer) > 0.6 and -0.6 or -0.25) and not up.drop then up.drop = "stick forward" end
@@ -185,11 +192,11 @@ local function ride()
     if step < 0 or step > 0.15 then return finish("time skip") end
     w.last = now
     w.time += step
-    -- Handbrake: with the stick to one side it swerves, and can flick back across until R1 is let go.
-    -- Held a moment without steering, it drops the wheelie.
-    if not drop then w.swerve, w.brakeTime = false, 0
+    -- With the stick to one side it swerves, and can flick back across until the button is let go.
+    -- On the handbrake, holding it a moment without steering drops the wheelie.
+    if not swerving then w.swerve, w.brakeTime = false, 0
     elseif SWERVE > 0 and abs(steer) > 0.35 and w.brakeTime < 0.15 and z > 0.3 then w.swerve = true
-    elseif not w.swerve then
+    elseif drop and not w.swerve then
         w.brakeTime += step
         if w.brakeTime >= 0.15 and not w.drop then w.drop = "handbrake" end
     end
@@ -384,7 +391,9 @@ if UI then
             { name = "Steering", rows = {
                 UI.header("Turning"),
                 slider("Turning", "turn", 5, "%d", "How sharply you can steer with the front up, in percent. 0 leaves it to the game."),
-                slider("Swerve", "swerve", 5, "%d", "How sharp the swerve is when you hold {RB} and steer, in percent. At 0, {RB} only drops the wheelie."),
+                slider("Swerve", "swerve", 5, "%d", "How sharp the swerve is when you hold the swerve button and steer, in percent. 0 turns it off."),
+                UI.choice("Swerve Button", { "Horn", "Handbrake" }, dial.button, function(_, n) change("button")(n) end, { id = "button",
+                    desc = "Hold it and steer to swerve.\n\n**Horn** leaves {RB} free for everything else.\n\n**Handbrake** is {RB}. Without steering, it drops the wheelie." }),
                 slider("Lean", "lean", 1, "%d\u{B0}", "How far the bike leans into a turn while it's up."),
                 UI.header("Speed"),
                 toggle("Soft Power", "calm", "Eases the acceleration while the front is up, so it's easier to stay slow."),

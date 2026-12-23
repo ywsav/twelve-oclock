@@ -7,6 +7,9 @@ local NONE = string.rep("\0", 16)
 local function num(x) return type(x) == "number" and x == x and abs(x) < 1e7 end
 local function rnd(a, b) return a + (b - a) * math.random() end
 local function log(s) vise.log("Twelve O'Clock | crew: " .. s) end
+local DETAILS = true -- true = writes how the crew ride to vise.log. For testing
+local clock, nextId, noteAt = 0, 0, 0
+local function note(s, ...) if DETAILS then log(string.format("%.0fs " .. s, clock, ...)) end end
 
 ---------------------------------------------------------------- who and what
 local M = {}
@@ -168,6 +171,7 @@ end
 local function workJob(dt)
     local j = job
     j.t += dt
+    j.all = (j.all or 0) + dt
     local isBike = j.want == "bike"
     local model = isBike and j.bikeModel or j.pedModel
     if j.want ~= "seat" and j.step == "load" then
@@ -237,10 +241,17 @@ local function workJob(dt)
         call("ENTITY::SET_ENTITY_ALPHA", "h,i32,b->", j.ped, 255, false)
         call("VEHICLE::SET_VEHICLE_ENGINE_ON", "h,b,b,b->", j.bike, true, true, false)
         if mySpeed > 3 then call("VEHICLE::SET_VEHICLE_FORWARD_SPEED", "h,f32,b->", j.bike, math.min(mySpeed, 22), false) end
-        table.insert(riders, { ped = j.ped, bike = j.bike, sent = -1, sentAt = 99, mode = "follow", lag = 0, still = 0, offBike = 0, cool = rnd(2, 5),
+        call("PED::SET_DRIVER_ABILITY", "h,f32->", j.ped, 1)
+        call("PED::SET_DRIVER_AGGRESSIVENESS", "h,f32->", j.ped, 0.2)
+        for _, o in ipairs(riders) do -- close riding must not turn into a pile-up
+            if valid(o.bike) then call("ENTITY::SET_ENTITY_NO_COLLISION_ENTITY", "h,h,b->", j.bike, o.bike, false) end
+        end
+        nextId += 1
+        table.insert(riders, { id = nextId, born = clock, ped = j.ped, bike = j.bike, sent = -1, sentAt = 99, mode = nextId % 2 == 0 and "follow" or "track", shift = 0, fell = 0, lag = 0, still = 0, offBike = 0, cool = rnd(2, 5),
             solo = rnd(5, 14), moved = 0, bound = nil, dir = j.h, turn = 0 })
         misses, job, pause = 0, nil, 2.5
         log(string.format("rider %d is in", #riders))
+        note("#%d joined, %.1f s to make, %s", nextId, j.all or 0, riders[#riders].mode)
     end
 end
 
@@ -252,28 +263,111 @@ local function send(r, speed)
     if r.mode == "follow" then -- mission 7: follow
         call("TASK::TASK_VEHICLE_MISSION_PED_TARGET", "h,h,h,i32,f32,u32,f32,f32,b->", r.ped, r.bike, me, 7, speed, STYLE, r.gap, 12.0, true)
     else -- straight along your track
-        call("TASK::TASK_VEHICLE_DRIVE_TO_COORD", "h,h,v3,f32,i32,u64,i32,f32,f32->", r.ped, r.bike, r.tx or mx, r.ty or my, r.tz or mz, speed, 1, 0, STYLE, 3.0, -1.0)
+        call("TASK::TASK_VEHICLE_DRIVE_TO_COORD", "h,h,v3,f32,i32,u64,i32,f32,f32->", r.ped, r.bike, r.tx or mx, r.ty or my, r.tz or mz, speed, 1, 0, STYLE, 3.0, 60.0)
     end
 end
 local function startWheelie(r, long, with)
     r.w = { t = 0, long = long, with = with, aim = nil, base = nil, tall = rnd(48, 76), pitch = nil, rate = 0, trim = 0, tilt = nil, roll = 0, turn = 0, fall = 0, air = 0, wave = rnd(0, 6) }
 end
+-- Cars near the crew, looked up a few times a second for all of them together.
+local cars, carsAt = {}, 0
+local function lookForCars(dt)
+    carsAt -= dt
+    if carsAt > 0 or #riders == 0 then return end
+    carsAt = 0.4
+    table.clear(cars)
+    local cx, cy, cz, n = mx, my, mz, 1
+    local ours = { [myBike or 0] = true }
+    for _, r in ipairs(riders) do
+        ours[r.bike] = true
+        if r.px and r.gapNow and r.gapNow < 90 then cx += r.px; cy += r.py; cz += r.pz; n += 1 end
+    end
+    for _, h in ipairs(near(cx / n, cy / n, cz / n, 60, 2)) do
+        if not ours[h] then
+            local x, y, z = pos(h)
+            local vx, vy = call("ENTITY::GET_ENTITY_VELOCITY", "h,i32->v3", h, 0)
+            if x and num(vx) and num(vy) then table.insert(cars, { x = x, y = y, z = z, vx = vx, vy = vy }) end
+        end
+    end
+end
+-- Room to pass: how far to move over (right is positive), and the speed to keep if there's none.
+local function pass(x, y, z, dir, v, lane)
+    local fx, fy, sx, sy = -math.sin(dir), math.cos(dir), math.cos(dir), math.sin(dir)
+    local reach = v * 2 + 8
+    local spots, slow = {}, nil
+    for _, c in ipairs(cars) do
+        local ago = 0.4 - carsAt
+        local dx, dy = c.x + c.vx * ago - x, c.y + c.vy * ago - y
+        local ahead, side = dx * fx + dy * fy, dx * sx + dy * sy
+        local along, across = c.vx * fx + c.vy * fy, c.vx * sx + c.vy * sy
+        if ahead > -3 and ahead < reach + math.max(0, -along) * 2 and abs(c.z - z) < 4 then
+            local closing = v - along
+            local when = closing > 0.5 and clamp(ahead / closing, 0, 3) or 3
+            if closing > 0.5 or ahead < 8 then table.insert(spots, { at = side + across * when, ahead = ahead, along = along }) end
+        end
+    end
+    local function clear(o)
+        for _, c in ipairs(spots) do if abs(c.at - o) < 2.3 then return false, c end end
+        return true
+    end
+    local ok, first = clear(lane)
+    if ok then return 0, nil end
+    for _, d in ipairs({ 1.5, -1.5, 2.5, -2.5, 3.5, -3.5, 4.5, -4.5 }) do
+        if clear(lane + d) then return d, nil end
+    end
+    if first.ahead > 0 then slow = math.max(2.5, first.along) + math.max(0, first.ahead - 6) * 0.4 end
+    return 0, slow
+end
+-- Off the bike: they get up, walk back to it and get on. Too far gone and out of sight, they're put back on.
+local function fallen(r, dt, gap)
+    r.w = nil
+    if r.offBike == 0 then
+        r.fell += 1
+        r.asked = 0
+        note("#%d came off: %.0f mph, %.0f m from you, %s", r.id, (r.speed or 0) * 2.237, gap, r.lastW and clock - r.lastW < 1.5 and "in a wheelie" or "riding")
+    end
+    r.offBike += dt
+    r.sent = -1
+    if call("VEHICLE::IS_VEHICLE_DRIVEABLE", "h,b,b->b", r.bike, false, false) == false then return false, "bike wrecked" end
+    if r.offBike > 30 then return false, "never got back on" end
+    if r.offBike > 4 and gap > 22 and (r.offBike > 14 or gap > 60) and call("ENTITY::IS_ENTITY_ON_SCREEN", "h->b", r.bike) == false
+        and call("ENTITY::IS_ENTITY_ON_SCREEN", "h->b", r.ped) == false then
+        call("TASK::CLEAR_PED_TASKS_IMMEDIATELY", "h,b,b->", r.ped, false, false)
+        call("VEHICLE::SET_VEHICLE_ON_GROUND_PROPERLY", "h,b,i32,b->b", r.bike, false, 0, false)
+        call("PED::SET_PED_INTO_VEHICLE", "h,h,i32->", r.ped, r.bike, -1)
+        r.moved = 0
+        note("#%d put back on out of sight", r.id)
+        return true
+    end
+    r.asked -= dt
+    if r.offBike > 1.2 and r.asked <= 0 and call("PED::IS_PED_RAGDOLL", "h->b", r.ped) == false
+        and call("TASK::IS_PED_GETTING_UP", "h->b", r.ped) == false then
+        r.asked = 9
+        call("TASK::TASK_ENTER_VEHICLE", "h,h,i32,i32,f32,i32->", r.ped, r.bike, 9000, -1, 2.0, 1)
+    end
+    return true
+end
 -- Five times a second for each rider. Returns false when the rider is gone.
 local function mind(r, i, dt, dial, rise, swerve)
-    if not valid(r.bike) or not valid(r.ped) or call("PED::IS_PED_DEAD_OR_DYING", "h,b->b", r.ped, true) ~= false then return false end
-    if not sitting(r.ped, r.bike) then
-        r.w = nil
-        r.offBike += dt
-        return r.offBike < 5
-    end
-    r.offBike = 0
+    if not valid(r.bike) or not valid(r.ped) then return false, "the game removed them" end
+    if call("PED::IS_PED_DEAD_OR_DYING", "h,b->b", r.ped, true) ~= false then return false, "dead" end
     local x, y, z = pos(r.bike)
-    if not x then return false end
+    if not x then return false, "no position" end
+    if not sitting(r.ped, r.bike) then
+        local away = sqrt((x - mx) ^ 2 + (y - my) ^ 2)
+        if away > 320 then return false, "left behind on foot" end
+        return fallen(r, dt, away)
+    end
+    if r.offBike > 0 then
+        note("#%d back on after %.0f s", r.id, r.offBike)
+        r.offBike, r.cool = 0, 6
+        call("PED::SET_BLOCKING_OF_NON_TEMPORARY_EVENTS", "h,b->", r.ped, true)
+    end
     local v, dir = speedOf(r.bike), headingOf(r.bike)
     local turned = (dir - r.dir + math.pi) % (2 * math.pi) - math.pi
     r.turn, r.dir, r.speed = abs(turned) / dt, dir, v
     local gap = sqrt((x - mx) ^ 2 + (y - my) ^ 2 + (z - mz) ^ 2)
-    r.gap = 8 + 5 * (i - 1)
+    r.gap, r.gapNow = 8 + 5 * (i - 1), gap
     r.sentAt += dt; r.cool -= dt; r.moved -= dt
     if r.bound ~= myBike and myBike then -- riding close must not knock you off
         r.bound = myBike
@@ -286,23 +380,46 @@ local function mind(r, i, dt, dial, rise, swerve)
         local d = (c.x - x) ^ 2 + (c.y - y) ^ 2
         if d < best then best, bi = d, n end
     end
-    local c = bi and trail[bi + 3]
-    local tx, ty, tz, th = mx, my, mz, myDir
-    if c and gap > 14 then tx, ty, tz, th = c.x, c.y, c.z, c.h end
+    -- Far enough ahead that they never brake for it. Past you, it carries on the way you're going.
+    local reach = clamp(v * 1.5 + 8, 14, 45)
+    local on = bi and bi + math.ceil(reach / 4) or #trail + 1
+    local c = trail[on]
+    local tx, ty, tz, th
+    if c then tx, ty, tz, th = c.x, c.y, c.z, c.h
+    else
+        local over = clamp(reach - math.max(0, gap - 2), 4, 40)
+        tx, ty, tz, th = mx - math.sin(myDir) * over, my + math.cos(myDir) * over, mz, myDir
+    end
     local side = (i % 2 == 0 and 1 or -1) * (1.3 + 0.5 * math.floor(i / 2))
-    r.tx, r.ty, r.tz = tx + math.cos(th) * side, ty + math.sin(th) * side, tz
+    local over, slow = pass(x, y, z, dir, v, 0)
+    if over ~= 0 then r.shift, r.shiftFor = over, 0.8 -- keep to it until they're past
+    else
+        r.shiftFor = (r.shiftFor or 0) - dt
+        if r.shiftFor <= 0 then r.shift = 0 end
+    end
+    if (over ~= 0 or slow) ~= r.dodging then
+        r.dodging = over ~= 0 or slow ~= nil
+        if r.dodging then r.dodges = (r.dodges or 0) + 1; r.sentAt = 9 end
+    end
+    if r.shift ~= 0 then -- beside where they are now, not beside the track
+        local ax, ay = -math.sin(dir), math.cos(dir)
+        r.tx, r.ty, r.tz = x + ax * (v * 1.1 + 6) + math.cos(dir) * r.shift * 1.3, y + ay * (v * 1.1 + 6) + math.sin(dir) * r.shift * 1.3, z
+    else
+        r.tx, r.ty, r.tz = tx + math.cos(th) * side, ty + math.sin(th) * side, tz
+    end
 
     -- Too far or stuck: back onto your track, out of sight.
     if mySpeed > 4 and v < 1.5 then r.still += dt else r.still = 0 end
-    if (gap > 130 or r.still > 7) and r.moved <= 0 then
-        local spot = behind(38 + 6 * i)
+    if (gap > 95 or r.still > 6) and r.moved <= 0 then
+        local spot = behind(36 + 6 * i)
         if spot and call("ENTITY::IS_ENTITY_ON_SCREEN", "h->b", r.bike) == false and sqrt((spot.x - mx) ^ 2 + (spot.y - my) ^ 2) > 22 then
-            r.w, r.still, r.moved, r.sent = nil, 0, 10, -1
+            r.w, r.still, r.moved, r.sent = nil, 0, 8, -1
+            note("#%d caught up out of sight, was %.0f m back", r.id, gap)
             call("ENTITY::SET_ENTITY_COORDS_NO_OFFSET", "h,v3,b,b,b,f32->", r.bike, spot.x, spot.y, spot.z + 0.5, false, false, false, 0)
             call("ENTITY::SET_ENTITY_HEADING", "h,f32->", r.bike, spot.h)
             call("VEHICLE::SET_VEHICLE_FORWARD_SPEED", "h,f32,b->", r.bike, clamp(mySpeed, 4, 25), false)
             return true
-        elseif gap > 320 then return false end
+        elseif gap > 320 then return false, "left behind" end
     end
 
     if mySpeed < 1.2 and gap < r.gap + 9 or not myBike and gap < 22 then -- you stopped: they pull up
@@ -313,11 +430,17 @@ local function mind(r, i, dt, dial, rise, swerve)
         end
         return true
     end
-    local speed = clamp(mySpeed + (gap - r.gap) * 0.55, 5, 48)
+    -- Quick enough to close up, never a mad dash through traffic.
+    local speed = clamp(mySpeed + clamp((gap - r.gap) * 0.45, -6, 9), 5, 45)
+    if slow then
+        speed = math.min(speed, slow)
+        if r.w then r.w.down = true end
+        if v > slow + 3 and not r.w then call("VEHICLE::SET_VEHICLE_FORWARD_SPEED", "h,f32,b->", r.bike, v - 9 * dt, false) end
+    end
     -- If following doesn't bring them closer, drive them along your track instead.
     if r.mode == "follow" and gap > r.gap + 25 and mySpeed > 4 and v < mySpeed - 1 then
         r.lag += dt
-        if r.lag > 7 then r.mode, r.sent = "track", -1; log("rider " .. i .. " now drives your track") end
+        if r.lag > 7 then r.mode, r.sent = "track", -1; note("#%d follow lagged, now drives your track", r.id) end
     else r.lag = math.max(0, r.lag - dt) end
     if r.sent < 0 or abs(speed - r.sent) > 3 and r.sentAt > 1 or r.sentAt > (r.mode == "follow" and 6 or 0.9) then send(r, speed) end
     if gap < r.gap - 3 and v > mySpeed + 1 and not r.w then
@@ -326,7 +449,7 @@ local function mind(r, i, dt, dial, rise, swerve)
 
     -- Wheelies: with you, or when they feel like it.
     local style = M.STYLES[dial.crewStyle]
-    local able = v > 4 and v < 27 and r.turn < 0.45 and gap < 90
+    local able = v > 4 and v < 27 and r.turn < 0.45 and gap < 90 and not slow and r.shift == 0
     if r.w then
         if r.w.with and rise < 12 and not r.w.over then r.w.over = r.w.t + rnd(0.2, 1.8) end
         if swerve and not r.swerved and not r.w.flick and math.random() < 0.5 then r.w.flick, r.w.flickAt = math.random() < 0.5 and 1 or -1, r.w.t + rnd(0.1, 0.5) end
@@ -334,6 +457,7 @@ local function mind(r, i, dt, dial, rise, swerve)
         if rise > 18 then
             if r.join == nil then r.join = math.random() < style[3] and rnd(0.1, 1.7) or false end
             if r.join then
+                r.cool = math.min(r.cool, 1)
                 r.join -= dt
                 if r.join <= 0 and r.cool <= 0 then startWheelie(r, 30, true) end
             end
@@ -354,37 +478,45 @@ local function hold(r, step)
     local x, y, z = call("ENTITY::GET_ENTITY_FORWARD_VECTOR", "h->v3", v)
     if not (num(x) and num(y) and num(z)) then r.w = nil return end
     local flat = sqrt(x * x + y * y)
-    local function done(wait) r.w = nil; r.cool = wait; r.solo = math.max(r.solo, wait) end
+    r.lastW = clock
+    local function done(wait, why)
+        note("#%d wheelie %.1f s, top %.0f deg, %s%s", r.id, w.t, w.top or 0, why or "came down", w.with and ", with you" or "")
+        r.w = nil; r.cool = wait; r.solo = math.max(r.solo, wait)
+    end
     w.t += step
+    -- Which way the wheels point, from the axle, and how far the right side is above level.
+    local ax, ay, az = call("ENTITY::GET_OFFSET_FROM_ENTITY_IN_WORLD_COORDS", "h,v3->v3", v, 0, 0, 0)
+    local bx, by, bz = call("ENTITY::GET_OFFSET_FROM_ENTITY_IN_WORLD_COORDS", "h,v3->v3", v, 10, 0, 0)
+    if not (num(ax) and num(ay) and num(az) and num(bx) and num(by) and num(bz)) then return done(6, "no data") end
+    local tilt = clamp((bz - az) / 10, -1, 1)
+    local nx, ny = (ay - by) / 10, (bx - ax) / 10
+    local size = sqrt(nx * nx + ny * ny)
+    if size < 0.2 then return done(8, "fell over") end
+    nx, ny = nx / size, ny / size
     if not w.pitch then
-        if flat < 0.7 then return done(2) end
-        w.pitch = deg(math.atan2(z, flat)); w.base, w.aim, w.hx, w.hy = clamp(w.pitch, -12, 25), w.pitch, x / flat, y / flat
+        if flat < 0.7 then r.w = nil; r.cool = 2 return end
+        w.pitch = deg(math.atan2(z, flat)); w.base, w.aim, w.hx, w.hy = clamp(w.pitch, -12, 25), w.pitch, nx, ny
         return
     end
     local spin = 0
-    if flat > 0.12 and x * w.hx + y * w.hy > 0 then
-        local nx, ny = x / flat, y / flat
+    if nx * w.hx + ny * w.hy > 0 then
         spin = deg(math.asin(clamp(w.hx * ny - w.hy * nx, -1, 1))) / step
         w.hx, w.hy = nx, ny
     end
     local pitch = deg(math.atan2(z, x * w.hx + y * w.hy))
     local raw = (pitch - w.pitch) / step
-    w.pitch = pitch
+    w.pitch, w.top = pitch, math.max(w.top or 0, pitch)
     local ease = 1 - math.exp(-step / 0.04)
     w.rate += (raw - w.rate) * ease
     w.turn += (spin - w.turn) * ease
-    if abs(raw) > 420 or abs(spin) > 420 or pitch > 100 then return done(6) end
+    if abs(raw) > 420 or abs(spin) > 420 or pitch > 100 then return done(6, "lost it") end
     if call("ENTITY::IS_ENTITY_IN_AIR", "h->b", v) == true then
         w.air += step
-        if w.air > 0.3 then return done(3) end
+        if w.air > 0.3 then return done(3, "in the air") end
         return
     end
     w.air = 0
-    local _, _, az = call("ENTITY::GET_OFFSET_FROM_ENTITY_IN_WORLD_COORDS", "h,v3->v3", v, 0, 0, 0)
-    local _, _, bz = call("ENTITY::GET_OFFSET_FROM_ENTITY_IN_WORLD_COORDS", "h,v3->v3", v, 10, 0, 0)
-    if not (num(az) and num(bz)) then return done(6) end
-    local tilt = clamp((bz - az) / 10, -1, 1)
-    if pitch < 60 and abs(tilt) > 0.7 then return done(8) end
+    if pitch < 60 and abs(tilt) > 0.7 then return done(8, "fell over") end
 
     if w.t > w.long or w.over and w.t > w.over or (r.speed or 9) < 2.5 then w.down = true end
     local go
@@ -394,7 +526,7 @@ local function hold(r, step)
         w.fall = math.min(w.fall + 240 * math.max(0.35, math.cos(rad(pitch))) * step, 140)
         go = -w.fall
     else
-        if w.t > 1.2 and pitch - w.base < 6 then return done(rnd(2, 5)) end
+        if w.t > 1.2 and pitch - w.base < 6 then return done(rnd(2, 5), "never came up") end
         -- Never held dead still: a slow drift and the odd dab of throttle.
         local want = clamp(w.tall + 5 * math.sin(w.t * 0.9 + w.wave) + 2.5 * math.sin(w.t * 2.7 + w.wave * 2), w.base, 80)
         w.aim = clamp(w.aim + clamp(want - w.aim, -35 * step, 70 * step), pitch - 16, pitch + 22)
@@ -443,6 +575,7 @@ function M.tick(dt, dial, seat, rise, swerve)
             if step > 0.12 then r.w = nil else hold(r, step) end
         end
     end
+    clock += step
     frame += step; frames += 1
     look += step
     if look < 0.2 then return end
@@ -477,13 +610,29 @@ function M.tick(dt, dial, seat, rise, swerve)
         if M.busy() then M.clear(false); pause = 1.5 end
         made = 0
     end
+    lookForCars(slice)
     for i = #riders, 1, -1 do
         local r = riders[i]
-        r.px, r.py = pos(r.bike)
-        if i > dial.riders or not mind(r, i, slice, dial, rise, swerve) then
+        r.px, r.py, r.pz = pos(r.bike)
+        local stay, why = false, "fewer riders"
+        if i <= dial.riders then stay, why = mind(r, i, slice, dial, rise, swerve) end
+        if not stay then
+            note("#%d gone: %s, %.0f m from you, rode %.0f s, fell %d times", r.id, why or "?", r.gapNow or -1, clock - r.born, r.fell)
             table.remove(riders, i)
             dismiss(r, false)
             pause = math.max(pause, 6)
+        end
+    end
+    if DETAILS and #riders > 0 then
+        noteAt -= slice
+        if noteAt <= 0 then
+            noteAt = 3
+            local out = {}
+            for _, r in ipairs(riders) do
+                table.insert(out, string.format("#%d%s %.0fm %.0fmph%s%s", r.id, r.mode == "follow" and "f" or "t", r.gapNow or -1, (r.speed or 0) * 2.237,
+                    r.offBike > 0 and " OFF" or r.w and string.format(" up%.0f", r.w.pitch or 0) or "", r.dodging and " dodge" or ""))
+            end
+            note("you %.0fmph%s, %d cars | %s", mySpeed * 2.237, rise > 18 and " up" or "", #cars, table.concat(out, " | "))
         end
     end
     pause -= slice

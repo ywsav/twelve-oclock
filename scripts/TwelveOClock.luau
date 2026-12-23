@@ -133,12 +133,17 @@ local function rotate(v, x, y, z)
     native.call("ENTITY::SET_ENTITY_ANGULAR_VELOCITY", "h,v3->", v, x, y, z)
 end
 
--- How far its right side is above level: 0 = upright, below 0 = leaning right
-local function tiltOf(v)
+-- How far its right side is above level (0 = upright, below 0 = leaning right), and which way the wheels point.
+-- The heading comes from the axle: near straight up, the front swings sideways with every bit of lean, and going by
+-- it steered the bike the wrong way when the stick was thrown from one side to the other.
+local function sideOf(v)
     local ax, ay, az = native.call("ENTITY::GET_OFFSET_FROM_ENTITY_IN_WORLD_COORDS", "h,v3->v3", v, 0, 0, 0)
     local bx, by, bz = native.call("ENTITY::GET_OFFSET_FROM_ENTITY_IN_WORLD_COORDS", "h,v3->v3", v, 10, 0, 0)
-    if not (num(az) and num(bz)) then return end
-    return clamp((bz - az) / 10, -1, 1)
+    if not (num(ax) and num(ay) and num(az) and num(bx) and num(by) and num(bz)) then return end
+    local rx, ry = (bx - ax) / 10, (by - ay) / 10
+    local size = sqrt(rx * rx + ry * ry)
+    if size < 0.2 then return clamp((bz - az) / 10, -1, 1) end -- on its side
+    return clamp((bz - az) / 10, -1, 1), -ry / size, rx / size
 end
 
 ---------------------------------------------------------------- one wheelie
@@ -186,8 +191,10 @@ local function ride()
         if kind == "bicycle" or kind == "quad" then
             if pitch < 9 or native.call("VEHICLE::IS_VEHICLE_ON_ALL_WHEELS", "h->b", v) ~= false then return end
         elseif gas < 0.06 or pitch < -12 or pitch > 40 then return end
-        up = { kind = kind, last = now, hx = x / flat, hy = y / flat, pitch = pitch, raw = 0, rate = 0, aim = pitch, base = pitch,
-            trim = 0, turn = 0, time = 0, top = pitch, slow = mph, fast = mph, speed = speed, airTime = 0, tilt = nil, roll = 0, fall = 0, free = false, bend = 0, swerve = false, brakeTime = 0,  set = 0, noteAt = 0, notes = {} }
+        local _, hx, hy = sideOf(v)
+        if not hx then return end
+        up = { kind = kind, last = now, hx = hx, hy = hy, pitch = pitch, raw = 0, rate = 0, aim = pitch, base = pitch,
+            trim = 0, turn = 0, time = 0, top = pitch, slow = mph, fast = mph, speed = speed, airTime = 0, tilt = nil, roll = 0, fall = 0, free = false, bend = 0, ask = 0, swerve = false, brakeTime = 0,  set = 0, noteAt = 0, notes = {} }
         return
     end
 
@@ -208,8 +215,9 @@ local function ride()
 
     -- Keep the way the bike points, so the angle still reads right close to straight up and past it.
     local spin = 0
-    if flat > 0.12 and x * w.hx + y * w.hy > 0 then
-        local nx, ny = x / flat, y / flat
+    local tilt, nx, ny = sideOf(v)
+    if not tilt then return finish("no data") end
+    if nx and nx * w.hx + ny * w.hy > 0 then
         spin = math.deg(math.asin(clamp(w.hx * ny - w.hy * nx, -1, 1))) / step
         w.hx, w.hy = nx, ny
     end
@@ -274,8 +282,6 @@ local function ride()
     if pitch > 40 then hold = 1 end
     local fade = hold
     local high = smooth((rise - 9) / 12)
-    local tilt = tiltOf(v)
-    if not tilt then return finish("no data") end
     if w.tilt then w.roll += ((w.tilt - tilt) / step - w.roll) * ease end
     w.tilt = tilt
     if pitch < 60 and abs(tilt) > 0.75 then return finish("fell over") end
@@ -306,9 +312,13 @@ local function ride()
             local fast = smooth((mph - 18) / 25)
             local ask, lean = -s * TURN * (1 - 0.25 * fast), LEAN * (1 - 0.3 * fast)
             if w.swerve then ask, lean = -s * SWERVE * (1 - 0.37 * fast), LEAN + 8 * (1 - fast) end
+            -- It builds into a turn. The stick crossing over starts afresh: nothing is left from the other side.
+            if s * w.ask > 0 or s == 0 then w.ask, w.bend = 0, s == 0 and w.bend or 0 end
+            w.ask += (ask - w.ask) * (1 - math.exp(-step / (w.swerve and 0.17 or 0.42)))
+            ask = w.ask
             if s ~= 0 then w.bend = clamp(w.bend + (ask - w.turn) * (w.swerve and 6 or 4) * step * mix, -60, 60)
             else w.bend *= math.exp(-step / 0.12) end
-            yaw += ((s ~= 0 and ask * 1.3 + w.bend or w.turn * 0.5) - yaw) * mix
+            yaw += ((s ~= 0 and ask * 1.15 + w.bend or w.turn * 0.5) - yaw) * mix
             local level = clamp(5 * (tilt + math.sin(math.rad(lean)) * s), -1.5, 1.5)
             roll += (level - roll) * mix
         end
@@ -450,6 +460,26 @@ if UI then
 end
 
 ---------------------------------------------------------------- every frame
+-- While the settings are open the bike and your gun do nothing. The kit switches off the controls on foot. These are the ones on a bike.
+local LOCKED = {
+    0xF4330038, 0xD7CAFCEF, 0x27AD4433, 0xEE2804D0,             -- VEH_ATTACK, VEH_AIM, VEH_PASSENGER_ATTACK, VEH_PASSENGER_AIM
+    0x07CE1E61, 0x0283C582, 0xF84FA74F, 0xB2F377E8,             -- ATTACK, ATTACK2, AIM, MELEE_ATTACK
+    0x889A626F, 0x0C97BAC7, 0xD0842EDF, 0xF78D7337, 0xAC4BD4F1, -- changing weapons
+    0x5B9FD4E2, 0x6E1F639B, 0x65D24C98, 0x63A0D258, 0xF1E2852C, 0x8A81C00C, 0xFEFAB9B4, -- gas, brake, handbrake, horn, steering, leaning, getting off
+}
+local locked = 0
+local function lockControls(dt)
+    if page.is_open then locked = 0.25
+    elseif locked > 0 then
+        -- Until the button that closed it is let go.
+        local still = input.is_down("SPACE") or input.is_down("F")
+        for _, b in ipairs({ "A", "B", "X", "Y", "LB", "RB" }) do still = still or input.pad_connected() and input.pad_is_down(b) end
+        if not still then locked -= dt end
+    end
+    if locked <= 0 then return end
+    for _, id in ipairs(LOCKED) do pcall(native.call, "PAD::DISABLE_CONTROL_ACTION", "i32,u32,b->", 0, id, false) end
+end
+
 vise.on_tick(function(dt)
     if fault or not native.available() then return end
     nextLook -= num(dt) and dt or 0.016
@@ -483,6 +513,7 @@ vise.on_tick(function(dt)
                 vise.log("Twelve O'Clock | settings menu off after an error: " .. tostring(err))
             end
         end
+        lockControls(num(dt) and dt or 0.016)
         if page.is_open then
             if up then finish("settings") end
             return

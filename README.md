@@ -106,7 +106,7 @@ Nobody loads until you call them. On a bike, **hold D-pad right, then tap LB / L
 | --- | --- |
 | **Crew** | Street Riders, San4San, PTT Youngin$, M7, Guardia Brothers, La Polilla Negra, Final Chapter, Kingfishers, Kolt & Associates, or Mixed |
 | **Bring Your Partner** | On or off. Jason or Lucia, whichever you aren't, rides next to you on the same bike as yours. It's the real one, so they have to be with you or close by. Only when the story has them free: during missions, or when they're away or busy, they stay put and just the crew comes |
-| **Your Partner Rides** | Their Own Bike or On the Back (standard is their own bike). On their own bike, you can switch between Jason and Lucia while you ride: the crew stays, and whoever you leave keeps riding |
+| **Your Partner Rides** | Their Own Bike or On the Back (standard is their own bike). Change it any time while you ride, with or without a crew: they get on behind you, or onto a bike of their own. On their own bike, you can switch between Jason and Lucia while you ride: the crew stays, and whoever you leave keeps riding |
 | **Partner From Anywhere** | On or off (standard is off). Experimental, so save first. Brings your partner over from wherever they are on the map |
 | **Bikes** | Dirt Bikes, Dirt Bikes & Quads, Quads, Sport Bikes, Choppers, Street Mix, or Same as Mine |
 | **Riders** | 0 to 6, plus your partner (standard is 3). More riders cost more frames |

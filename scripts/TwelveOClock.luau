@@ -72,6 +72,7 @@ do
     end
 end
 dial.crew = false -- nobody loads until they're called
+dial.duo = false -- just your partner, after you pick how they ride
 local END_MPH
 local function apply()
     TOP_ANGLE, LOW_ANGLE = dial.height, math.min(BASE.low, dial.height - 15)
@@ -376,7 +377,9 @@ local page, linger, crewRow, padKeys = nil, 0, nil, nil
 local function callCrew()
     if not Crew then return end
     dial.crew = not dial.crew
+    dial.duo = false
     Crew.left = nil
+    if dial.crew then Crew.again() end
     if not UI then return end
     if not dial.crew then UI.notify("Your crew is heading home.")
     elseif not dial.on then UI.notify("Turn Twelve O'Clock on first, then call the crew."); dial.crew = false
@@ -457,6 +460,14 @@ if UI then
             for i, one in ipairs(list) do names[i] = one[1] end
             return UI.choice(label, names, dial[id], function(_, i) change(id)(i) end, { id = id, desc = desc })
         end
+        -- Works while you ride, with the crew or without: they climb on behind you, or get a bike of their own.
+        local function partnerRides(_, i)
+            change("partnerSeat")(i)
+            Crew.again()
+            if not dial.on or not dial.partner then UI.notify(dial.on and "Turn Bring Your Partner on first." or "Turn Twelve O'Clock on first.") return end
+            if not dial.crew then dial.duo = true end
+            if i == 1 then UI.notify("Ride off and they'll pull up next to you on their own bike.") end
+        end
         crewRow = UI.action("Call the Crew", function() callCrew(); page:close() end, { id = "crewCall",
                 desc = "They pull up behind you as you ride off, stay with you and wheelie along. Press it again to send them home.\n\nNobody loads until you call them. On a controller, on a bike: hold **D-pad right**, then tap {LB}." })
         page:add_tab({ name = "Crew", rows = {
@@ -464,7 +475,7 @@ if UI then
             pick("Crew", "gang", Crew.GANGS, "Who rides with you, by the game's own gangs.\n\n**Street Riders** are everyday dirt bikers. **Mixed** is one from each."),
             pick("Bikes", "ride", Crew.BIKES, "What they ride. **Same as Mine** matches the bike you're on when they join."),
             toggle("Bring Your Partner", "partner", "If Jason or Lucia is with you or close by, they ride next to you on the same bike as yours. They don't count towards **Riders**.\n\nOnly when the story has them free. During missions, or when they're away or busy in the story, they stay put and only the crew comes."),
-            pick("Your Partner Rides", "partnerSeat", { { "Their Own Bike" }, { "On the Back" } }, "**Their Own Bike** matches yours, and you can switch between Jason and Lucia while you ride. The crew stays with you.\n\n**On the Back** has them sit behind you, if your bike has a seat for them."),
+            UI.choice("Your Partner Rides", { "Their Own Bike", "On the Back" }, dial.partnerSeat, partnerRides, { id = "partnerSeat", desc = "Change it any time, with or without the crew.\n\n**Their Own Bike** matches yours, and you can switch between Jason and Lucia while you ride. The crew stays with you.\n\n**On the Back** has them sit behind you, if your bike has a seat for them." }),
             toggle("Partner From Anywhere", "partnerFar", "**Experimental**, so save first. Brings Jason or Lucia over from wherever they are on the map, and sends them back afterwards. Only for **Their Own Bike**."),
             toggle("Show Them on the Map", "crewMap", "A dot on the map for each rider."),
             slider("Riders", "riders", 1, "%d", "How many, not counting your partner. More riders cost more frames, so start low if the game is already struggling. At 0 it's just the two of you."),
@@ -530,10 +541,11 @@ vise.on_tick(function(dt)
         end
         if up and bike ~= before then finish("off the bike") end
     end
-    if Crew and (dial.crew or Crew.busy()) then
+    if Crew and (dial.crew or dial.duo or Crew.busy()) then
         Crew.say = UI and UI.notify
-        if Crew.left then Crew.left, dial.crew = nil, false end -- you walked off: they're gone until you call again
+        if Crew.left then Crew.left, dial.crew, dial.duo = nil, false, false end -- you walked off: they're gone until you call again
         local ok, err = pcall(Crew.tick, num(dt) and dt or 0.016, dial, seat, up and up.pitch - up.base or 0, up ~= nil and up.swerve)
+        if Crew.done then Crew.done, dial.duo = nil, false end
         if not ok then
             vise.log("Twelve O'Clock | crew off after an error: " .. tostring(err))
             pcall(Crew.clear, true)

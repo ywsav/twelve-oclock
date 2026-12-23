@@ -5,7 +5,14 @@
 - Hold the horn and flick the stick for a quick swerve
 - Let go of the stick and the gas and it drops like a real bike
 - Call a crew of up to six, who follow you and wheelie along. Nobody loads until you do
-- Tune it in the game: press F12, or LB / L1 + D-pad down on a bike
+- Tune it in the game: press F12, or on a bike hold D-pad down, then tap LB / L1
+
+**On a controller, hold the D-pad first, then tap LB / L1.** On a bike:
+
+- **Settings:** hold D-pad down, tap LB / L1
+- **Call the crew or send them home:** hold D-pad right, tap LB / L1
+
+Other mods, such as Leonida and drug dealing mods, use the same buttons with LB / L1 first. That order sets off theirs, and this mod won't react.
 
 **To install,** merge the `scripts` folder from the zip with the one beside `vise.ini`. You need game build 1.0.2.1 and [VISE](https://github.com/letilav0/VISE) (tested on 0.9.8). Don't run it with another wheelie mod, such as Better Wheels.
 

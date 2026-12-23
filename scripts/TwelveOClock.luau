@@ -2,8 +2,9 @@
 -- Pull the stick back and give it gas from walking pace. Stick = how high. Gas = feather it up or down.
 -- Letting off the gas sinks the front slowly. Let go of the stick and the gas and it drops on its own weight. Left trigger = rear brake, lowers it. Stick forward = drop it.
 -- Horn and steer = quick swerve. The menu can put that on the handbrake (RB / R1) instead.
--- Crew: riders who follow and wheelie with you. LB / L1 + D-pad right on a bike calls them, or the settings.
--- Settings: F12, or LB / L1 + D-pad down on a bike. They're saved between sessions.
+-- On a controller, hold the D-pad FIRST, then tap LB / L1. The other way round belongs to other mods, such as Leonida.
+-- Crew: riders who follow and wheelie with you. Hold D-pad right, tap LB / L1 on a bike to call them, or use the settings.
+-- Settings: F12, or hold D-pad down, tap LB / L1 on a bike. They're saved between sessions.
 -- Copyright (c) 2026 ywsav. All rights reserved. https://github.com/ywsav/twelve-oclock
 -- Don't run it with another wheelie mod, such as Better Wheels. Saving this file reloads it in game.
 
@@ -23,8 +24,9 @@ local FADE_MPH = 45         -- help starts fading here, and is gone 20 mph later
 
 -- Not in the menu
 local MENU_KEY = "F12"                    -- opens the settings
-local MENU_PAD = { "LB", "DPAD_DOWN" }    -- the same on a controller, only while you're on a bike
-local CREW_PAD = { "LB", "DPAD_RIGHT" }   -- calls the crew or sends them home, only while you're on a bike
+-- On a controller, on a bike: hold this, then tap LB / L1. LB first and then the D-pad does nothing here.
+local MENU_PAD = "DPAD_DOWN"              -- opens the settings
+local CREW_PAD = "DPAD_RIGHT"             -- calls the crew or sends them home
 local LOW_ANGLE = 28        -- degrees at a light pull
 local FEATHER = 9           -- degrees light gas sits below full gas, with the stick held still
 local START_MPH = 1.5       -- slowest speed you can start one
@@ -363,7 +365,7 @@ end
 -- Drawn by VISE's own UI kit, in the look of the game's Settings. Without the kit the mod runs on what's saved.
 local kitFound, UI = pcall(require, "ui_kit")
 if not kitFound or type(UI) ~= "table" or not UI.page then UI = nil end
-local page, linger, crewRow = nil, 0, nil
+local page, linger, crewRow, padKeys = nil, 0, nil, nil
 local function callCrew()
     if not Crew then return end
     dial.crew = not dial.crew
@@ -449,7 +451,7 @@ if UI then
             return UI.choice(label, names, dial[id], function(_, i) change(id)(i) end, { id = id, desc = desc })
         end
         crewRow = UI.action("Call the Crew", function() callCrew(); page:close() end, { id = "crewCall",
-                desc = "They pull up behind you as you ride off, stay with you and wheelie along. Press it again to send them home.\n\nNobody loads until you call them. On a controller it's also {LB} + D-pad right, on a bike." })
+                desc = "They pull up behind you as you ride off, stay with you and wheelie along. Press it again to send them home.\n\nNobody loads until you call them. On a controller, on a bike: hold **D-pad right**, then tap {LB}." })
         page:add_tab({ name = "Crew", rows = {
             crewRow,
             pick("Crew", "gang", Crew.GANGS, "Who rides with you, by the game's own gangs.\n\n**Street Riders** are everyday dirt bikers. **Mixed** is one from each."),
@@ -472,8 +474,15 @@ if UI then
         page:open()
     end
     UI.open_with(openPage, { key = MENU_KEY })
-    UI.open_with(function() if seat or page.is_open then openPage() end end, { pad = MENU_PAD })
-    if Crew then UI.open_with(function() if seat and not page.is_open then callCrew() end end, { pad = CREW_PAD }) end
+    -- True on the tick LB goes down with the D-pad already held. All of it is asked every tick, to know what came first.
+    padKeys = function()
+        local tapped = UI.input.combo("twelve LB", nil, { "LB" })
+        local menu = UI.input.combo("twelve menu", nil, { "LB", MENU_PAD })
+        local crew = UI.input.combo("twelve crew", nil, { "LB", CREW_PAD })
+        if not tapped or not (seat or page.is_open) then return end
+        if menu then openPage()
+        elseif crew and seat and not page.is_open then callCrew() end
+    end
 end
 
 ---------------------------------------------------------------- every frame
@@ -527,7 +536,7 @@ vise.on_tick(function(dt)
         if page.is_open or input.is_down(MENU_KEY) then linger = 1 end
         if seat or linger > 0 then
             linger -= num(dt) and dt or 0.016
-            local ok, err = pcall(UI.tick, dt)
+            local ok, err = pcall(function() padKeys(); UI.tick(dt) end)
             if not ok then
                 UI = nil
                 vise.log("Twelve O'Clock | settings menu off after an error: " .. tostring(err))

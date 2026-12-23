@@ -71,7 +71,7 @@ The controller is how it was built and tested. The keyboard controls haven't bee
 
 ## Settings
 
-Press <kbd>F12</kbd>, or **LB / L1 + D-pad down** while you're on a bike and nearly stopped. Changes apply right away and are saved between sessions.
+Press <kbd>F12</kbd>. On a controller, on a bike and nearly stopped: **hold D-pad down, then tap LB / L1**. Changes apply right away and are saved between sessions.
 
 **In a hurry?** Set **Strength** to Light, Standard or Strong. Standard is how the mod was tuned.
 
@@ -91,9 +91,12 @@ Press <kbd>F12</kbd>, or **LB / L1 + D-pad down** while you're on a bike and nea
 | **Help Fades From** | 45 mph | The speed where the game's own handling starts taking over |
 | **Use It On** | All on | Turn it off for street bikes, quads or bicycles |
 
+> [!IMPORTANT]
+> **Hold the D-pad first, then tap LB / L1.** Other mods, such as Leonida and drug dealing mods, use the same buttons the other way round (LB / L1 first). In the wrong order you'll set off theirs, and this mod won't react.
+
 ### The crew
 
-Nobody loads until you call them. On a bike, press **LB / L1 + D-pad right**, or pick **Call the Crew** in the Crew tab, then ride off. They pull up right behind you. Do it again to send them home.
+Nobody loads until you call them. On a bike, **hold D-pad right, then tap LB / L1**, or pick **Call the Crew** in the Crew tab, then ride off. They pull up right behind you. Do it again to send them home.
 
 | Setting | Choices |
 | --- | --- |

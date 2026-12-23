@@ -4,7 +4,7 @@
 
 First public download.
 
-- In-game settings page: F12, or LB / L1 + D-pad down on a bike
+- In-game settings page: F12, or on a bike hold D-pad down, then tap LB / L1
 - Strength switch: Light, Standard or Strong
 - Sliders for height, lift, drop, turning, swerve, lean and fade speed
 - Call a crew: up to six riders who follow you and wheelie along, by gang and by bike. Nobody loads until you call them

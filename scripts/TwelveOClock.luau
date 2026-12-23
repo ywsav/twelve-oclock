@@ -34,7 +34,7 @@ local STREET_BIKES = 0.90   -- strength on motorcycles that aren't dirt bikes
 local QUADS = 1.0           -- quads and bicycles: it only holds a wheelie you already started
 local BICYCLES = 0.6
 local KEY = "CTRL"          -- keyboard: W + this key. The pad needs nothing
-local LOG_RIDES = true     -- true = writes each wheelie to vise.log when it ends. Turn it on for a bug report
+local LOG_RIDES = false    -- true = writes each wheelie to vise.log when it ends. Turn it on for a bug report
 
 ---------------------------------------------------------------- setup
 local native, input = vise.native, vise.input
@@ -464,7 +464,7 @@ if UI then
             pick("Crew", "gang", Crew.GANGS, "Who rides with you, by the game's own gangs.\n\n**Street Riders** are everyday dirt bikers. **Mixed** is one from each."),
             pick("Bikes", "ride", Crew.BIKES, "What they ride. **Same as Mine** matches the bike you're on when they join."),
             toggle("Bring Your Partner", "partner", "If Jason or Lucia is with you or close by, they ride next to you on the same bike as yours. They don't count towards **Riders**.\n\nOnly when the story has them free. During missions, or when they're away or busy in the story, they stay put and only the crew comes."),
-            toggle("Partner From Anywhere", "partnerFar", "Experimental, and **it may crash the game**, so save first. Brings Jason or Lucia over from wherever they are on the map, and sends them back afterwards."),
+            toggle("Partner From Anywhere", "partnerFar", "**Experimental**, so save first. Brings Jason or Lucia over from wherever they are on the map, and sends them back afterwards."),
             toggle("Show Them on the Map", "crewMap", "A dot on the map for each rider."),
             slider("Riders", "riders", 1, "%d", "How many, not counting your partner. More riders cost more frames, so start low if the game is already struggling. At 0 it's just the two of you."),
             pick("Their Wheelies", "crewStyle", Crew.STYLES, "How often they wheelie on their own, and how many join in when you do."),

@@ -7,7 +7,7 @@ local NONE = string.rep("\0", 16)
 local function num(x) return type(x) == "number" and x == x and abs(x) < 1e7 end
 local function rnd(a, b) return a + (b - a) * math.random() end
 local function log(s) vise.log("Twelve O'Clock | crew: " .. s) end
-local DETAILS = true -- true = writes how the crew ride to vise.log. For testing
+local DETAILS = false -- true = writes how the crew ride to vise.log. For testing
 local clock, nextId, noteAt = 0, 0, 0
 local function note(s, ...) if DETAILS then log(string.format("%.0fs " .. s, clock, ...)) end end
 
